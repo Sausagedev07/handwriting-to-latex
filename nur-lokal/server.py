@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Lokaler Server: Handschrift (Canvas/Upload) -> LaTeX.
+Eingeschränkte Variante: nur die lokale Ollama-Engine, Modell fest verdrahtet
+(siehe FIXED_MODEL unten) - kein Claude-CLI-Zugang, kein Umschalten des
+Modells über die Oberfläche. Zum Ändern muss diese Datei bearbeitet werden.
+"""
+import base64
+import json
+import re
+import urllib.request
+import urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PORT = 8765
+
+OLLAMA_GENERATE_URL = "http://127.0.0.1:11434/api/generate"
+
+# Festes Modell - nicht über die Oberfläche änderbar. Zum Wechseln hier
+# anpassen und den Server neu starten.
+FIXED_MODEL = "qwen2.5vl:7b"
+
+PROMPT = (
+    "You are an OCR system for handwritten mathematical formulas on a plain white background. "
+    "The handwriting uses ordinary Latin letters (a, b, c, x, y, z, ...) and digits (0-9) in a "
+    "typical algebra/calculus context - prefer common Latin letters like x, y, z over visually "
+    "similar Greek letters unless a Greek letter is clearly and unambiguously intended. "
+    "Transcribe the formula faithfully into LaTeX source. "
+    "Output ONLY the raw LaTeX code: no markdown code fences, no \\[ \\] or \\( \\) wrappers, "
+    "no surrounding $ or $$, no explanation, nothing else - just the bare LaTeX expression."
+)
+
+
+def strip_fences(text: str) -> str:
+    text = text.strip()
+    text = re.sub(r"^```(?:latex|tex)?\s*", "", text)
+    text = re.sub(r"\s*```$", "", text)
+    text = text.strip()
+    text = re.sub(r"^\\\[\s*", "", text)
+    text = re.sub(r"\s*\\\]$", "", text)
+    text = re.sub(r"^\\\(\s*", "", text)
+    text = re.sub(r"\s*\\\)$", "", text)
+    text = text.strip()
+    if text.startswith("$$") and text.endswith("$$"):
+        text = text[2:-2].strip()
+    elif text.startswith("$") and text.endswith("$"):
+        text = text[1:-1].strip()
+    return text
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _send_json(self, status, payload):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path == "/":
+            html = (HERE / "index.html").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(html)))
+            self.end_headers()
+            self.wfile.write(html)
+            return
+        self.send_response(404)
+        self.end_headers()
+
+    def do_POST(self):
+        if self.path != "/convert":
+            self.send_response(404)
+            self.end_headers()
+            return
+        try:
+            self._handle_convert()
+        except Exception as exc:  # last-resort safety net so the browser never hangs forever
+            print(f"[convert] unerwarteter Fehler: {exc!r}")
+            try:
+                self._send_json(500, {"error": f"Server-Fehler: {exc}"})
+            except Exception:
+                pass
+
+    def _handle_convert(self):
+        length = int(self.headers.get("Content-Length", 0))
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw)
+            image_b64 = data["image"].split(",", 1)[1]
+        except Exception:
+            print("[convert] ungültiges Bild im Request")
+            self._send_json(400, {"error": "Ungültiges Bild."})
+            return
+
+        print(f"[convert] Bild empfangen, Modell={FIXED_MODEL} …")
+
+        req_body = json.dumps({
+            "model": FIXED_MODEL,
+            "prompt": PROMPT,
+            "images": [image_b64],
+            "stream": False,
+            "options": {"temperature": 0},
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            OLLAMA_GENERATE_URL,
+            data=req_body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                result = json.loads(resp.read())
+        except urllib.error.URLError as exc:
+            print(f"[convert] Ollama nicht erreichbar: {exc}")
+            self._send_json(502, {"error": "Ollama läuft nicht auf Port 11434. Starte es mit: brew services start ollama"})
+            return
+        except TimeoutError:
+            print("[convert] Ollama: Timeout nach 120s")
+            self._send_json(504, {"error": "Das lokale Modell hat nicht rechtzeitig geantwortet (Timeout)."})
+            return
+
+        raw_text = result.get("response", "")
+        print(f"[convert] Ollama-Antwort: {raw_text.strip()!r}")
+
+        latex = strip_fences(raw_text)
+        if not latex:
+            self._send_json(500, {"error": "Das Modell hat keine LaTeX-Ausgabe geliefert."})
+            return
+        self._send_json(200, {"latex": latex})
+
+
+if __name__ == "__main__":
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    print(f"Handschrift -> LaTeX (nur lokal, Modell: {FIXED_MODEL}) läuft auf http://127.0.0.1:{PORT}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass

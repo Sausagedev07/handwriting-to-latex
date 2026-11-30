@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Handschrift → LaTeX</title>
+<script>
+MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.js" defer></script>
+<style>
+  :root { --bg: #f5f5f7; --panel: #fff; --border: #d9d9df; --text: #1d1d1f; --accent: #2563eb; --muted: #6b6b70; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; align-items: center; gap: 16px;
+  }
+  h1 { font-size: 20px; margin: 0; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: -8px; }
+  .layout { display: flex; flex-wrap: wrap; gap: 16px; width: 100%; max-width: 1100px; align-items: flex-start; }
+  .panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px;
+  }
+  .col-input { flex: 1 1 380px; min-width: 0; }
+  .col-doc { flex: 1.4 1 460px; min-width: 0; }
+  canvas {
+    width: 100%; aspect-ratio: 2 / 1; background: #fff; border: 1px dashed var(--border);
+    border-radius: 8px; touch-action: none; cursor: crosshair; display: block;
+  }
+  .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+  .row.head { margin-top: 0; justify-content: space-between; }
+  button, label.filebtn {
+    border: 1px solid var(--border); background: #fff; border-radius: 8px;
+    padding: 8px 14px; font-size: 14px; cursor: pointer; color: var(--text);
+  }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.ghost { background: transparent; }
+  button.small { padding: 4px 10px; font-size: 12.5px; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  input[type=file] { display: none; }
+  textarea.latexBox {
+    width: 100%; background: #0f1115; color: #e6e6e6; border: none; border-radius: 8px; padding: 10px;
+    font-size: 13px; font-family: ui-monospace, "SF Mono", Consolas, monospace; min-height: 56px;
+    resize: vertical;
+  }
+  .preview {
+    background: #fafafa; border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; min-height: 40px; font-size: 16px; margin-top: 8px;
+  }
+  .status { font-size: 13px; color: var(--muted); min-height: 18px; margin-top: 8px; }
+  .status.err { color: #c0392b; }
+
+  .docList { display: flex; flex-direction: column; margin-top: 12px; }
+  .docBlock { padding: 14px 0; border-top: 1px solid var(--border); }
+  .docBlock:first-child { border-top: none; padding-top: 0; }
+  .docBlockHead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .docBlockLabel { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+</style>
+</head>
+<body>
+  <h1>Handschrift → LaTeX</h1>
+  <div class="sub">Nur lokal (Ollama) - kein Claude-Zugang, Modell fest eingestellt</div>
+
+  <div class="layout">
+    <div class="panel col-input">
+      <canvas id="pad" width="800" height="400"></canvas>
+      <div class="row">
+        <button id="clear">Löschen</button>
+        <label class="filebtn" for="file">Bild hochladen…</label>
+        <input type="file" id="file" accept="image/*">
+        <button id="convert" class="primary">In LaTeX umwandeln</button>
+      </div>
+      <div class="row">
+        <span class="status" id="autoSaveStatus" style="margin-top:0"></span>
+        <button id="saveNew" style="margin-left:auto">Speichern &amp; neue Seite</button>
+      </div>
+      <div class="status" id="status"></div>
+    </div>
+
+    <div class="panel col-doc">
+      <div class="row head">
+        <strong>Dokument</strong>
+        <div class="row" style="margin-top:0">
+          <button id="exportPdf" class="ghost small">Als PDF</button>
+          <button id="exportWord" class="ghost small">Als Word</button>
+        </div>
+      </div>
+      <div class="docList" id="docList"></div>
+    </div>
+  </div>
+
+<script>
+/* ---------- Zeichenfläche ---------- */
+const canvas = document.getElementById('pad');
+const ctx = canvas.getContext('2d');
+let dirty = false; // true sobald die aktuelle (letzte) Seite Inhalt hat
+
+function resetCanvas() {
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+}
+resetCanvas();
+
+let drawing = false, last = null;
+
+function pos(e) {
+  const r = canvas.getBoundingClientRect();
+  const sx = canvas.width / r.width, sy = canvas.height / r.height;
+  const p = e.touches ? e.touches[0] : e;
+  return { x: (p.clientX - r.left) * sx, y: (p.clientY - r.top) * sy };
+}
+function start(e) { e.preventDefault(); drawing = true; last = pos(e); dirty = true; }
+function move(e) {
+  if (!drawing) return;
+  e.preventDefault();
+  const p = pos(e);
+  ctx.beginPath();
+  ctx.moveTo(last.x, last.y);
+  ctx.lineTo(p.x, p.y);
+  ctx.stroke();
+  last = p;
+}
+function end() { drawing = false; scheduleAutoSave(); }
+
+canvas.addEventListener('mousedown', start);
+canvas.addEventListener('mousemove', move);
+window.addEventListener('mouseup', end);
+canvas.addEventListener('touchstart', start, { passive: false });
+canvas.addEventListener('touchmove', move, { passive: false });
+canvas.addEventListener('touchend', end);
+
+document.getElementById('clear').onclick = () => {
+  resetCanvas();
+  dirty = false;
+  scheduleAutoSave();
+};
+
+document.getElementById('file').onchange = (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => {
+      resetCanvas();
+      const scale = Math.min(canvas.width / img.width, canvas.height / img.height);
+      const w = img.width * scale, h = img.height * scale;
+      ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+      dirty = true;
+      scheduleAutoSave();
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(f);
+};
+
+/* ---------- Umwandeln (feste Engine/Modell, serverseitig verdrahtet) ---------- */
+const statusEl = document.getElementById('status');
+const convertBtn = document.getElementById('convert');
+
+document.getElementById('convert').onclick = async () => {
+  const dataUrl = canvas.toDataURL('image/png');
+  convertBtn.disabled = true;
+  statusEl.className = 'status';
+  statusEl.textContent = 'Lokales Modell liest die Handschrift … (kann 10–30s dauern)';
+  try {
+    const res = await fetch('/convert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image: dataUrl })
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
+    setActiveLatex('$' + data.latex + '$');
+    scheduleAutoSave();
+    statusEl.textContent = 'Fertig.';
+  } catch (err) {
+    statusEl.className = 'status err';
+    statusEl.textContent = 'Fehler: ' + err.message;
+  } finally {
+    convertBtn.disabled = false;
+  }
+};
+
+/* ---------- Dokument: fortlaufende Seiten (kein separater Verlauf) ---------- */
+const STORAGE_KEY = 'htl_state_v3';
+const docListEl = document.getElementById('docList');
+let blocks = [];               // [{ id, latex, image? }] - nur der letzte Block hat ggf. ein image
+const blockEls = new Map();    // id -> { textarea, preview, root }
+let autoSaveTimer = null;
+const autoSaveEl = document.getElementById('autoSaveStatus');
+
+function newBlockId() {
+  return 'b' + Date.now() + Math.random().toString(36).slice(2, 7);
+}
+
+function renderBlockPreview(block, previewEl) {
+  const val = block.latex.trim();
+  previewEl.innerHTML = val ? ('$$' + val.replace(/^\$+|\$+$/g, '') + '$$') : '';
+  if (window.MathJax && window.MathJax.typesetPromise) {
+    window.MathJax.typesetPromise([previewEl]);
+  }
+}
+
+function appendBlockDOM(block, index) {
+  const root = document.createElement('div');
+  root.className = 'docBlock';
+  root.innerHTML =
+    '<div class="docBlockHead">' +
+      '<span class="docBlockLabel">Seite ' + (index + 1) + '</span>' +
+      '<button class="ghost small docCopy">Kopieren</button>' +
+    '</div>' +
+    '<textarea class="latexBox" placeholder="Hier erscheint das Ergebnis - oder tippe direkt (z. B. um einen Tippfehler zu korrigieren)."></textarea>' +
+    '<div class="preview"></div>';
+  const textarea = root.querySelector('textarea');
+  const previewEl = root.querySelector('.preview');
+  const copyBtn = root.querySelector('.docCopy');
+  textarea.value = block.latex;
+  textarea.addEventListener('input', () => {
+    block.latex = textarea.value;
+    renderBlockPreview(block, previewEl);
+    scheduleAutoSave();
+  });
+  copyBtn.addEventListener('click', () => {
+    navigator.clipboard.writeText(block.latex);
+    const old = copyBtn.textContent;
+    copyBtn.textContent = 'Kopiert!';
+    setTimeout(() => (copyBtn.textContent = old), 1200);
+  });
+  docListEl.appendChild(root);
+  blockEls.set(block.id, { textarea, preview: previewEl, root });
+  renderBlockPreview(block, previewEl);
+}
+
+function activeBlock() {
+  return blocks[blocks.length - 1];
+}
+
+function setActiveLatex(text) {
+  const block = activeBlock();
+  block.latex = text;
+  const els = blockEls.get(block.id);
+  if (els) {
+    els.textarea.value = text;
+    renderBlockPreview(block, els.preview);
+  }
+}
+
+function hasActiveContent() {
+  const block = activeBlock();
+  return dirty || (block && block.latex.trim() !== '');
+}
+
+function persistState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ blocks }));
+  } catch (err) {
+    statusEl.className = 'status err';
+    statusEl.textContent = 'Automatisches Speichern fehlgeschlagen (Speicher voll?).';
+  }
+}
+
+function scheduleAutoSave() {
+  const active = activeBlock();
+  if (active) active.image = dirty ? canvas.toDataURL('image/png') : undefined;
+  if (autoSaveEl) autoSaveEl.textContent = 'Speichert …';
+  clearTimeout(autoSaveTimer);
+  autoSaveTimer = setTimeout(() => {
+    persistState();
+    if (autoSaveEl) autoSaveEl.textContent = hasActiveContent() ? 'Automatisch gespeichert.' : '';
+  }, 500);
+}
+
+document.getElementById('saveNew').onclick = () => {
+  if (!hasActiveContent()) {
+    statusEl.className = 'status err';
+    statusEl.textContent = 'Nichts zum Speichern - erst zeichnen oder Text eingeben.';
+    return;
+  }
+  clearTimeout(autoSaveTimer);
+  delete activeBlock().image; // abgeschlossene Seiten behalten kein Bild mehr (nicht mehr handschriftlich editierbar)
+  const block = { id: newBlockId(), latex: '' };
+  blocks.push(block);
+  appendBlockDOM(block, blocks.length - 1);
+  resetCanvas();
+  dirty = false;
+  statusEl.className = 'status';
+  statusEl.textContent = '';
+  if (autoSaveEl) autoSaveEl.textContent = '';
+  persistState();
+  docListEl.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+};
+
+/* Beim Start: Dokument laden; falls die letzte (aktive) Seite noch eine
+   Zeichnung offen hatte, diese auf die Leinwand zurückholen. */
+(function init() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const state = raw ? JSON.parse(raw) : null;
+    blocks = (state && state.blocks && state.blocks.length) ? state.blocks : [{ id: newBlockId(), latex: '' }];
+  } catch (err) {
+    blocks = [{ id: newBlockId(), latex: '' }];
+  }
+  blocks.forEach((block, i) => appendBlockDOM(block, i));
+  const active = activeBlock();
+  if (active && active.image) {
+    const img = new Image();
+    img.onload = () => { resetCanvas(); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); };
+    img.src = active.image;
+    dirty = true;
+    if (autoSaveEl) autoSaveEl.textContent = 'Automatisch gespeichert.';
+  }
+})();
+
+/* ---------- Export ---------- */
+function escapeHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+document.getElementById('exportPdf').onclick = () => {
+  if (!blocks.some((b) => b.latex.trim() !== '')) {
+    statusEl.className = 'status err';
+    statusEl.textContent = 'Dokument ist leer - nichts zu exportieren.';
+    return;
+  }
+  const sections = blocks.map((b, i) =>
+    '<div class="export-page"><h2>Seite ' + (i + 1) + '</h2><div class="m">$$' + escapeHtml(b.latex.replace(/^\$+|\$+$/g, '')) + '$$</div></div>'
+  ).join('\n');
+  const win = window.open('', '_blank');
+  if (!win) {
+    statusEl.className = 'status err';
+    statusEl.textContent = 'Popup wurde blockiert - bitte Popups für diese Seite erlauben.';
+    return;
+  }
+  win.document.write(
+    '<!doctype html><html><head><meta charset="utf-8"><title>Handschrift-Dokument</title>' +
+    '<script>MathJax = { tex: { inlineMath: [["$","$"]], displayMath: [["$$","$$"]] } };<\/script>' +
+    '<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.js"><\/script>' +
+    '<style>body{font-family:-apple-system,Arial,sans-serif;padding:24px;color:#111}' +
+    '.export-page{page-break-after:always}.m{font-size:18px;margin-top:8px}h2{font-size:14px;color:#666;font-weight:600}' +
+    '</style></head><body>' + sections + '</body></html>'
+  );
+  win.document.close();
+  win.onload = () => {
+    setTimeout(() => { win.focus(); win.print(); }, 400);
+  };
+};
+
+document.getElementById('exportWord').onclick = () => {
+  if (!blocks.some((b) => b.latex.trim() !== '')) {
+    statusEl.className = 'status err';
+    statusEl.textContent = 'Dokument ist leer - nichts zu exportieren.';
+    return;
+  }
+  const sections = blocks.map((b, i) =>
+    '<div><h2>Seite ' + (i + 1) + '</h2><pre style="white-space:pre-wrap;background:#f3f3f3;padding:10px;border-radius:6px">' + escapeHtml(b.latex) + '</pre></div>'
+  ).join('\n');
+  const html =
+    '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">' +
+    '<head><meta charset="utf-8"><title>Handschrift-Dokument</title></head><body>' + sections + '</body></html>';
+  const blob = new Blob(['﻿', html], { type: 'application/msword' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'handschrift-dokument.doc';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+};
+</script>
+</body>
+</html>

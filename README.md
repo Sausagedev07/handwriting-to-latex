@@ -31,6 +31,12 @@ Es gibt zwei unabhängige Varianten in diesem Repo:
    statt eines KI-Modells. Dadurch deutlich ungenauer, aber garantiert ohne
    jede externe Abhängigkeit.
 
+3. **Nur lokal** ([`nur-lokal/`](nur-lokal/)) — eingeschränkte Variante ohne
+   Claude-Zugang und ohne Engine-/Modellauswahl in der Oberfläche (Modell ist
+   in `server.py` fest eingetragen). Gedacht, um das Tool weiterzugeben, ohne
+   dass Einstellungen geändert oder ein Claude-Login genutzt werden können.
+   Details in [nur-lokal/README.md](nur-lokal/README.md).
+
 ## Voraussetzungen
 
 - Python 3.8 oder neuer (nur für die KI-Variante; `ohne_ki.html` braucht nur
