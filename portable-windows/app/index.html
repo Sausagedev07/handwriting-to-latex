@@ -97,6 +97,7 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
         <button id="convert" class="primary">In LaTeX umwandeln</button>
       </div>
       <div class="row">
+        <span class="status" id="autoSaveStatus" style="margin-top:0"></span>
         <button id="saveNew" style="margin-left:auto">Speichern &amp; neue Seite</button>
       </div>
       <div class="status" id="status"></div>
@@ -160,7 +161,7 @@ function move(e) {
   ctx.stroke();
   last = p;
 }
-function end() { drawing = false; }
+function end() { drawing = false; scheduleAutoSave(); }
 
 canvas.addEventListener('mousedown', start);
 canvas.addEventListener('mousemove', move);
@@ -172,6 +173,7 @@ canvas.addEventListener('touchend', end);
 document.getElementById('clear').onclick = () => {
   resetCanvas();
   dirty = false;
+  scheduleAutoSave();
 };
 
 document.getElementById('file').onchange = (e) => {
@@ -186,6 +188,7 @@ document.getElementById('file').onchange = (e) => {
       const w = img.width * scale, h = img.height * scale;
       ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
       dirty = true;
+      scheduleAutoSave();
     };
     img.src = ev.target.result;
   };
@@ -234,7 +237,7 @@ function renderPreview() {
     window.MathJax.typesetPromise([preview]);
   }
 }
-latexOut.addEventListener('input', renderPreview);
+latexOut.addEventListener('input', () => { renderPreview(); scheduleAutoSave(); });
 
 convertBtn.onclick = async () => {
   const dataUrl = canvas.toDataURL('image/png');
@@ -253,6 +256,7 @@ convertBtn.onclick = async () => {
     if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
     latexOut.value = '$' + data.latex + '$';
     renderPreview();
+    scheduleAutoSave();
     statusEl.textContent = 'Fertig.';
   } catch (err) {
     statusEl.className = 'status err';
@@ -270,25 +274,30 @@ document.getElementById('copy').onclick = () => {
   setTimeout(() => (btn.textContent = old), 1200);
 };
 
-/* ---------- Verlauf ---------- */
-const STORAGE_KEY = 'htl_history_v1';
+/* ---------- Verlauf (mit automatischem Speichern) ---------- */
+const STORAGE_KEY = 'htl_state_v2';
 let history = [];
 let activeId = null;
+let autoSaveTimer = null;
+const autoSaveEl = document.getElementById('autoSaveStatus');
 
-function loadHistory() {
+function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    history = raw ? JSON.parse(raw) : [];
+    const state = raw ? JSON.parse(raw) : null;
+    history = (state && state.history) || [];
+    activeId = (state && state.activeId) || null;
   } catch (err) {
     history = [];
+    activeId = null;
   }
 }
-function persistHistory() {
+function persistState() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ history, activeId }));
   } catch (err) {
     statusEl.className = 'status err';
-    statusEl.textContent = 'Verlauf konnte nicht gespeichert werden (Speicher voll?).';
+    statusEl.textContent = 'Automatisches Speichern fehlgeschlagen (Speicher voll?).';
   }
 }
 
@@ -301,20 +310,31 @@ function currentSnapshot() {
 }
 
 // Schreibt den aktuellen Zettel in den Verlauf: aktualisiert den aktiven Eintrag,
-// oder legt - falls noch keiner aktiv ist - einen neuen an.
+// oder legt - falls noch keiner aktiv ist - einen neuen an. Wird sowohl
+// sofort (vor dem Seitenwechsel) als auch per Debounce laufend aufgerufen.
 function commitCurrent() {
   if (!hasContent()) return;
   const snap = currentSnapshot();
   if (activeId) {
     const entry = history.find((h) => h.id === activeId);
     if (entry) { entry.image = snap.image; entry.latex = snap.latex; }
+    else { activeId = null; commitCurrent(); return; }
   } else {
     const entry = { id: 'p' + Date.now() + Math.random().toString(36).slice(2, 7), createdAt: Date.now(), ...snap };
     history.push(entry);
     activeId = entry.id;
   }
-  persistHistory();
+  persistState();
   renderHistoryList();
+}
+
+function scheduleAutoSave() {
+  if (autoSaveEl) autoSaveEl.textContent = 'Speichert …';
+  clearTimeout(autoSaveTimer);
+  autoSaveTimer = setTimeout(() => {
+    commitCurrent();
+    if (autoSaveEl) autoSaveEl.textContent = hasContent() ? 'Automatisch gespeichert.' : '';
+  }, 500);
 }
 
 function clearEditor() {
@@ -324,11 +344,14 @@ function clearEditor() {
   renderPreview();
   statusEl.className = 'status';
   statusEl.textContent = '';
+  if (autoSaveEl) autoSaveEl.textContent = '';
   activeId = null;
+  persistState();
   renderHistoryList();
 }
 
 function loadEntry(id) {
+  clearTimeout(autoSaveTimer);
   commitCurrent();
   const entry = history.find((h) => h.id === id);
   if (!entry) return;
@@ -342,15 +365,17 @@ function loadEntry(id) {
   latexOut.value = entry.latex;
   renderPreview();
   activeId = id;
+  persistState();
   statusEl.className = 'status';
   statusEl.textContent = '';
+  if (autoSaveEl) autoSaveEl.textContent = 'Automatisch gespeichert.';
   renderHistoryList();
 }
 
 function deleteEntry(id) {
   history = history.filter((h) => h.id !== id);
   if (activeId === id) activeId = null;
-  persistHistory();
+  persistState();
   renderHistoryList();
 }
 
@@ -388,12 +413,29 @@ function renderHistoryList() {
 }
 
 document.getElementById('saveNew').onclick = () => {
+  clearTimeout(autoSaveTimer);
   commitCurrent();
   clearEditor();
 };
 
-loadHistory();
+/* Beim Start: Verlauf laden und, falls eine Seite noch "offen" war
+   (letzter Stand vor Reload/Schließen), diese automatisch wiederherstellen. */
+loadState();
 renderHistoryList();
+if (activeId) {
+  const entry = history.find((h) => h.id === activeId);
+  if (entry) {
+    const img = new Image();
+    img.onload = () => { resetCanvas(); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); };
+    img.src = entry.image;
+    dirty = true;
+    latexOut.value = entry.latex;
+    renderPreview();
+    if (autoSaveEl) autoSaveEl.textContent = 'Automatisch gespeichert.';
+  } else {
+    activeId = null;
+  }
+}
 
 /* ---------- Export ---------- */
 function escapeHtml(s) {
@@ -401,6 +443,7 @@ function escapeHtml(s) {
 }
 
 function buildExportSections() {
+  clearTimeout(autoSaveTimer);
   commitCurrent();
   return history.map((entry, i) =>
     '<div class="export-page">' +
