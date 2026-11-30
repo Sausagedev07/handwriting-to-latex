@@ -17,13 +17,13 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
   }
   h1 { font-size: 20px; margin: 0; }
   .sub { color: var(--muted); font-size: 13px; margin-top: -8px; }
-  .layout { display: flex; flex-wrap: wrap; gap: 16px; width: 100%; max-width: 1280px; align-items: flex-start; }
+  .layout { display: flex; flex-wrap: wrap; gap: 16px; width: 100%; max-width: 1100px; align-items: flex-start; }
   .panel {
     background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
     padding: 16px;
   }
-  .col-input, .col-output { flex: 1 1 380px; min-width: 0; }
-  .col-history { flex: 0 1 300px; min-width: 260px; }
+  .col-input { flex: 1 1 380px; min-width: 0; }
+  .col-doc { flex: 1.4 1 460px; min-width: 0; }
   canvas {
     width: 100%; aspect-ratio: 2 / 1; background: #fff; border: 1px dashed var(--border);
     border-radius: 8px; touch-action: none; cursor: crosshair; display: block;
@@ -36,6 +36,7 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
   }
   button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
   button.ghost { background: transparent; }
+  button.small { padding: 4px 10px; font-size: 12.5px; }
   button:disabled { opacity: .5; cursor: not-allowed; }
   input[type=file] { display: none; }
   select {
@@ -43,35 +44,23 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
     padding: 7px 10px; font-size: 14px; color: var(--text);
   }
   .engineRow { font-size: 13px; color: var(--muted); }
-  textarea#latexOut {
-    width: 100%; background: #0f1115; color: #e6e6e6; border: none; border-radius: 8px; padding: 12px;
-    font-size: 13.5px; font-family: ui-monospace, "SF Mono", Consolas, monospace; min-height: 90px;
+  textarea.latexBox {
+    width: 100%; background: #0f1115; color: #e6e6e6; border: none; border-radius: 8px; padding: 10px;
+    font-size: 13px; font-family: ui-monospace, "SF Mono", Consolas, monospace; min-height: 56px;
     resize: vertical;
   }
   .preview {
     background: #fafafa; border: 1px solid var(--border); border-radius: 8px;
-    padding: 12px; min-height: 40px; font-size: 16px; margin-top: 12px;
+    padding: 12px; min-height: 40px; font-size: 16px; margin-top: 8px;
   }
   .status { font-size: 13px; color: var(--muted); min-height: 18px; margin-top: 8px; }
   .status.err { color: #c0392b; }
 
-  .histList { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; max-height: 70vh; overflow-y: auto; }
-  .histItem {
-    display: flex; gap: 8px; align-items: center; border: 1px solid var(--border); border-radius: 8px;
-    padding: 6px; cursor: pointer; background: #fff;
-  }
-  .histItem:hover { background: #f5f5f7; }
-  .histItem.active { border-color: var(--accent); background: #eef2ff; }
-  .histThumb { width: 48px; height: 48px; object-fit: contain; background: #fff; border: 1px solid var(--border); border-radius: 4px; flex-shrink: 0; }
-  .histMeta { flex: 1; min-width: 0; }
-  .histDate { font-size: 11px; color: var(--muted); }
-  .histLatex { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .histDelete {
-    border: none; background: transparent; color: var(--muted); cursor: pointer; font-size: 14px;
-    padding: 2px 6px; border-radius: 6px; flex-shrink: 0;
-  }
-  .histDelete:hover { background: #fde8e8; color: #c0392b; }
-  .histEmpty { font-size: 13px; color: var(--muted); margin-top: 12px; }
+  .docList { display: flex; flex-direction: column; margin-top: 12px; }
+  .docBlock { padding: 14px 0; border-top: 1px solid var(--border); }
+  .docBlock:first-child { border-top: none; padding-top: 0; }
+  .docBlockHead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .docBlockLabel { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
 </style>
 </head>
 <body>
@@ -103,26 +92,15 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
       <div class="status" id="status"></div>
     </div>
 
-    <div class="panel col-output">
+    <div class="panel col-doc">
       <div class="row head">
-        <strong>LaTeX</strong>
-        <button id="copy">Kopieren</button>
+        <strong>Dokument</strong>
+        <div class="row" style="margin-top:0">
+          <button id="exportPdf" class="ghost small">Als PDF</button>
+          <button id="exportWord" class="ghost small">Als Word</button>
+        </div>
       </div>
-      <textarea id="latexOut" placeholder="Hier erscheint das Ergebnis - oder tippe direkt, um eine gespeicherte Seite zu bearbeiten."></textarea>
-      <div class="row" style="margin-top:12px"><strong>Vorschau</strong></div>
-      <div class="preview" id="preview"></div>
-    </div>
-
-    <div class="panel col-history">
-      <div class="row head">
-        <strong>Verlauf</strong>
-      </div>
-      <div class="row">
-        <button id="exportPdf" class="ghost">Als PDF</button>
-        <button id="exportWord" class="ghost">Als Word</button>
-      </div>
-      <div class="histList" id="histList"></div>
-      <div class="histEmpty" id="histEmpty">Noch nichts gespeichert.</div>
+      <div class="docList" id="docList"></div>
     </div>
   </div>
 
@@ -130,7 +108,7 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
 /* ---------- Zeichenfläche ---------- */
 const canvas = document.getElementById('pad');
 const ctx = canvas.getContext('2d');
-let dirty = false; // true sobald die aktuelle Seite Inhalt hat (gezeichnet/hochgeladen)
+let dirty = false; // true sobald die aktuelle (letzte) Seite Inhalt hat
 
 function resetCanvas() {
   ctx.fillStyle = '#fff';
@@ -200,8 +178,6 @@ const statusEl = document.getElementById('status');
 const convertBtn = document.getElementById('convert');
 const engineSel = document.getElementById('engine');
 const modelSel = document.getElementById('model');
-const latexOut = document.getElementById('latexOut');
-const preview = document.getElementById('preview');
 
 let availableModels = { ollama: [], claude: [], defaults: {} };
 
@@ -230,16 +206,7 @@ async function loadModels() {
 engineSel.onchange = populateModelSelect;
 loadModels();
 
-function renderPreview() {
-  const val = latexOut.value.trim();
-  preview.innerHTML = val ? ('$$' + val.replace(/^\$+|\$+$/g, '') + '$$') : '';
-  if (window.MathJax && window.MathJax.typesetPromise) {
-    window.MathJax.typesetPromise([preview]);
-  }
-}
-latexOut.addEventListener('input', () => { renderPreview(); scheduleAutoSave(); });
-
-convertBtn.onclick = async () => {
+document.getElementById('convert').onclick = async () => {
   const dataUrl = canvas.toDataURL('image/png');
   const engine = engineSel.value;
   const model = modelSel.value;
@@ -254,8 +221,7 @@ convertBtn.onclick = async () => {
     });
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
-    latexOut.value = '$' + data.latex + '$';
-    renderPreview();
+    setActiveLatex('$' + data.latex + '$');
     scheduleAutoSave();
     statusEl.textContent = 'Fertig.';
   } catch (err) {
@@ -266,202 +232,157 @@ convertBtn.onclick = async () => {
   }
 };
 
-document.getElementById('copy').onclick = () => {
-  navigator.clipboard.writeText(latexOut.value);
-  const btn = document.getElementById('copy');
-  const old = btn.textContent;
-  btn.textContent = 'Kopiert!';
-  setTimeout(() => (btn.textContent = old), 1200);
-};
-
-/* ---------- Verlauf (mit automatischem Speichern) ---------- */
-const STORAGE_KEY = 'htl_state_v2';
-let history = [];
-let activeId = null;
+/* ---------- Dokument: fortlaufende Seiten (kein separater Verlauf) ---------- */
+const STORAGE_KEY = 'htl_state_v3';
+const docListEl = document.getElementById('docList');
+let blocks = [];               // [{ id, latex, image? }] - nur der letzte Block hat ggf. ein image
+const blockEls = new Map();    // id -> { textarea, preview, root }
 let autoSaveTimer = null;
 const autoSaveEl = document.getElementById('autoSaveStatus');
 
-function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const state = raw ? JSON.parse(raw) : null;
-    history = (state && state.history) || [];
-    activeId = (state && state.activeId) || null;
-  } catch (err) {
-    history = [];
-    activeId = null;
+function newBlockId() {
+  return 'b' + Date.now() + Math.random().toString(36).slice(2, 7);
+}
+
+function renderBlockPreview(block, previewEl) {
+  const val = block.latex.trim();
+  previewEl.innerHTML = val ? ('$$' + val.replace(/^\$+|\$+$/g, '') + '$$') : '';
+  if (window.MathJax && window.MathJax.typesetPromise) {
+    window.MathJax.typesetPromise([previewEl]);
   }
 }
+
+function appendBlockDOM(block, index) {
+  const root = document.createElement('div');
+  root.className = 'docBlock';
+  root.innerHTML =
+    '<div class="docBlockHead">' +
+      '<span class="docBlockLabel">Seite ' + (index + 1) + '</span>' +
+      '<button class="ghost small docCopy">Kopieren</button>' +
+    '</div>' +
+    '<textarea class="latexBox" placeholder="Hier erscheint das Ergebnis - oder tippe direkt (z. B. um einen Tippfehler zu korrigieren)."></textarea>' +
+    '<div class="preview"></div>';
+  const textarea = root.querySelector('textarea');
+  const previewEl = root.querySelector('.preview');
+  const copyBtn = root.querySelector('.docCopy');
+  textarea.value = block.latex;
+  textarea.addEventListener('input', () => {
+    block.latex = textarea.value;
+    renderBlockPreview(block, previewEl);
+    scheduleAutoSave();
+  });
+  copyBtn.addEventListener('click', () => {
+    navigator.clipboard.writeText(block.latex);
+    const old = copyBtn.textContent;
+    copyBtn.textContent = 'Kopiert!';
+    setTimeout(() => (copyBtn.textContent = old), 1200);
+  });
+  docListEl.appendChild(root);
+  blockEls.set(block.id, { textarea, preview: previewEl, root });
+  renderBlockPreview(block, previewEl);
+}
+
+function renumberLabels() {
+  blocks.forEach((block, i) => {
+    const els = blockEls.get(block.id);
+    if (els) els.root.querySelector('.docBlockLabel').textContent = 'Seite ' + (i + 1);
+  });
+}
+
+function activeBlock() {
+  return blocks[blocks.length - 1];
+}
+
+function setActiveLatex(text) {
+  const block = activeBlock();
+  block.latex = text;
+  const els = blockEls.get(block.id);
+  if (els) {
+    els.textarea.value = text;
+    renderBlockPreview(block, els.preview);
+  }
+}
+
+function hasActiveContent() {
+  const block = activeBlock();
+  return dirty || (block && block.latex.trim() !== '');
+}
+
 function persistState() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ history, activeId }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ blocks }));
   } catch (err) {
     statusEl.className = 'status err';
     statusEl.textContent = 'Automatisches Speichern fehlgeschlagen (Speicher voll?).';
   }
 }
 
-function hasContent() {
-  return dirty || latexOut.value.trim() !== '';
-}
-
-function currentSnapshot() {
-  return { image: canvas.toDataURL('image/png'), latex: latexOut.value };
-}
-
-// Schreibt den aktuellen Zettel in den Verlauf: aktualisiert den aktiven Eintrag,
-// oder legt - falls noch keiner aktiv ist - einen neuen an. Wird sowohl
-// sofort (vor dem Seitenwechsel) als auch per Debounce laufend aufgerufen.
-function commitCurrent() {
-  if (!hasContent()) return;
-  const snap = currentSnapshot();
-  if (activeId) {
-    const entry = history.find((h) => h.id === activeId);
-    if (entry) { entry.image = snap.image; entry.latex = snap.latex; }
-    else { activeId = null; commitCurrent(); return; }
-  } else {
-    const entry = { id: 'p' + Date.now() + Math.random().toString(36).slice(2, 7), createdAt: Date.now(), ...snap };
-    history.push(entry);
-    activeId = entry.id;
-  }
-  persistState();
-  renderHistoryList();
-}
-
 function scheduleAutoSave() {
+  const active = activeBlock();
+  if (active) active.image = dirty ? canvas.toDataURL('image/png') : undefined;
   if (autoSaveEl) autoSaveEl.textContent = 'Speichert …';
   clearTimeout(autoSaveTimer);
   autoSaveTimer = setTimeout(() => {
-    commitCurrent();
-    if (autoSaveEl) autoSaveEl.textContent = hasContent() ? 'Automatisch gespeichert.' : '';
+    persistState();
+    if (autoSaveEl) autoSaveEl.textContent = hasActiveContent() ? 'Automatisch gespeichert.' : '';
   }, 500);
 }
 
-function clearEditor() {
+document.getElementById('saveNew').onclick = () => {
+  if (!hasActiveContent()) {
+    statusEl.className = 'status err';
+    statusEl.textContent = 'Nichts zum Speichern - erst zeichnen oder Text eingeben.';
+    return;
+  }
+  clearTimeout(autoSaveTimer);
+  delete activeBlock().image; // abgeschlossene Seiten behalten kein Bild mehr (nicht mehr handschriftlich editierbar)
+  const block = { id: newBlockId(), latex: '' };
+  blocks.push(block);
+  appendBlockDOM(block, blocks.length - 1);
   resetCanvas();
   dirty = false;
-  latexOut.value = '';
-  renderPreview();
   statusEl.className = 'status';
   statusEl.textContent = '';
   if (autoSaveEl) autoSaveEl.textContent = '';
-  activeId = null;
   persistState();
-  renderHistoryList();
-}
-
-function loadEntry(id) {
-  clearTimeout(autoSaveTimer);
-  commitCurrent();
-  const entry = history.find((h) => h.id === id);
-  if (!entry) return;
-  const img = new Image();
-  img.onload = () => {
-    resetCanvas();
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  };
-  img.src = entry.image;
-  dirty = true;
-  latexOut.value = entry.latex;
-  renderPreview();
-  activeId = id;
-  persistState();
-  statusEl.className = 'status';
-  statusEl.textContent = '';
-  if (autoSaveEl) autoSaveEl.textContent = 'Automatisch gespeichert.';
-  renderHistoryList();
-}
-
-function deleteEntry(id) {
-  history = history.filter((h) => h.id !== id);
-  if (activeId === id) activeId = null;
-  persistState();
-  renderHistoryList();
-}
-
-function fmtDate(ts) {
-  const d = new Date(ts);
-  return d.toLocaleDateString('de-DE') + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-}
-
-function renderHistoryList() {
-  const listEl = document.getElementById('histList');
-  const emptyEl = document.getElementById('histEmpty');
-  listEl.innerHTML = '';
-  emptyEl.style.display = history.length ? 'none' : 'block';
-  for (const entry of history) {
-    const item = document.createElement('div');
-    item.className = 'histItem' + (entry.id === activeId ? ' active' : '');
-    item.innerHTML =
-      '<img class="histThumb" src="' + entry.image + '">' +
-      '<div class="histMeta">' +
-        '<div class="histDate">' + fmtDate(entry.createdAt) + '</div>' +
-        '<div class="histLatex"></div>' +
-      '</div>' +
-      '<button class="histDelete" title="Löschen">×</button>';
-    item.querySelector('.histLatex').textContent = entry.latex || '(leer)';
-    item.addEventListener('click', (e) => {
-      if (e.target.closest('.histDelete')) return;
-      loadEntry(entry.id);
-    });
-    item.querySelector('.histDelete').addEventListener('click', (e) => {
-      e.stopPropagation();
-      deleteEntry(entry.id);
-    });
-    listEl.appendChild(item);
-  }
-}
-
-document.getElementById('saveNew').onclick = () => {
-  clearTimeout(autoSaveTimer);
-  commitCurrent();
-  clearEditor();
+  docListEl.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 };
 
-/* Beim Start: Verlauf laden und, falls eine Seite noch "offen" war
-   (letzter Stand vor Reload/Schließen), diese automatisch wiederherstellen. */
-loadState();
-renderHistoryList();
-if (activeId) {
-  const entry = history.find((h) => h.id === activeId);
-  if (entry) {
+/* Beim Start: Dokument laden; falls die letzte (aktive) Seite noch eine
+   Zeichnung offen hatte, diese auf die Leinwand zurückholen. */
+(function init() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const state = raw ? JSON.parse(raw) : null;
+    blocks = (state && state.blocks && state.blocks.length) ? state.blocks : [{ id: newBlockId(), latex: '' }];
+  } catch (err) {
+    blocks = [{ id: newBlockId(), latex: '' }];
+  }
+  blocks.forEach((block, i) => appendBlockDOM(block, i));
+  const active = activeBlock();
+  if (active && active.image) {
     const img = new Image();
     img.onload = () => { resetCanvas(); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); };
-    img.src = entry.image;
+    img.src = active.image;
     dirty = true;
-    latexOut.value = entry.latex;
-    renderPreview();
     if (autoSaveEl) autoSaveEl.textContent = 'Automatisch gespeichert.';
-  } else {
-    activeId = null;
   }
-}
+})();
 
 /* ---------- Export ---------- */
 function escapeHtml(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-function buildExportSections() {
-  clearTimeout(autoSaveTimer);
-  commitCurrent();
-  return history.map((entry, i) =>
-    '<div class="export-page">' +
-      '<h2>Seite ' + (i + 1) + ' — ' + fmtDate(entry.createdAt) + '</h2>' +
-      '<img src="' + entry.image + '" style="max-width:360px;border:1px solid #ccc;display:block;margin-bottom:12px">' +
-      '<p><strong>LaTeX:</strong></p>' +
-      '<pre style="white-space:pre-wrap;background:#f3f3f3;padding:10px;border-radius:6px">' + escapeHtml(entry.latex) + '</pre>' +
-    '</div>'
-  ).join('\n');
-}
-
 document.getElementById('exportPdf').onclick = () => {
-  if (!history.length && !hasContent()) {
+  if (!blocks.some((b) => b.latex.trim() !== '')) {
     statusEl.className = 'status err';
-    statusEl.textContent = 'Verlauf ist leer - nichts zu exportieren.';
+    statusEl.textContent = 'Dokument ist leer - nichts zu exportieren.';
     return;
   }
-  const sections = buildExportSections();
+  const sections = blocks.map((b, i) =>
+    '<div class="export-page"><h2>Seite ' + (i + 1) + '</h2><div class="m">$$' + escapeHtml(b.latex.replace(/^\$+|\$+$/g, '')) + '$$</div></div>'
+  ).join('\n');
   const win = window.open('', '_blank');
   if (!win) {
     statusEl.className = 'status err';
@@ -469,32 +390,36 @@ document.getElementById('exportPdf').onclick = () => {
     return;
   }
   win.document.write(
-    '<!doctype html><html><head><meta charset="utf-8"><title>Handschrift-Verlauf</title>' +
-    '<style>' +
-    'body{font-family:-apple-system,Arial,sans-serif;padding:24px;color:#111}' +
-    '.export-page{page-break-after:always}' +
-    'h2{font-size:16px}' +
+    '<!doctype html><html><head><meta charset="utf-8"><title>Handschrift-Dokument</title>' +
+    '<script>MathJax = { tex: { inlineMath: [["$","$"]], displayMath: [["$$","$$"]] } };<\/script>' +
+    '<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.js"><\/script>' +
+    '<style>body{font-family:-apple-system,Arial,sans-serif;padding:24px;color:#111}' +
+    '.export-page{page-break-after:always}.m{font-size:18px;margin-top:8px}h2{font-size:14px;color:#666;font-weight:600}' +
     '</style></head><body>' + sections + '</body></html>'
   );
   win.document.close();
-  win.onload = () => { win.focus(); win.print(); };
+  win.onload = () => {
+    setTimeout(() => { win.focus(); win.print(); }, 400);
+  };
 };
 
 document.getElementById('exportWord').onclick = () => {
-  if (!history.length && !hasContent()) {
+  if (!blocks.some((b) => b.latex.trim() !== '')) {
     statusEl.className = 'status err';
-    statusEl.textContent = 'Verlauf ist leer - nichts zu exportieren.';
+    statusEl.textContent = 'Dokument ist leer - nichts zu exportieren.';
     return;
   }
-  const sections = buildExportSections();
+  const sections = blocks.map((b, i) =>
+    '<div><h2>Seite ' + (i + 1) + '</h2><pre style="white-space:pre-wrap;background:#f3f3f3;padding:10px;border-radius:6px">' + escapeHtml(b.latex) + '</pre></div>'
+  ).join('\n');
   const html =
     '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">' +
-    '<head><meta charset="utf-8"><title>Handschrift-Verlauf</title></head><body>' + sections + '</body></html>';
+    '<head><meta charset="utf-8"><title>Handschrift-Dokument</title></head><body>' + sections + '</body></html>';
   const blob = new Blob(['﻿', html], { type: 'application/msword' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'handschrift-verlauf.doc';
+  a.download = 'handschrift-dokument.doc';
   document.body.appendChild(a);
   a.click();
   a.remove();
