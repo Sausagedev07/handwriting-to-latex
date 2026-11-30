@@ -147,3 +147,10 @@ KI-Varianten.
 ## Lizenz
 
 MIT — siehe [LICENSE](LICENSE).
+
+## Entwicklung
+
+Für Claude Code als Projekt eingerichtet: [CLAUDE.md](CLAUDE.md) beschreibt
+Architektur und Besonderheiten für zukünftige Änderungen, die ausführliche
+Entstehungsgeschichte (Entscheidungen, gefundene Bugs) steht in
+[ENTWICKLUNG.md](ENTWICKLUNG.md).
