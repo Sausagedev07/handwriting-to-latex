@@ -72,6 +72,19 @@ einmal `claude` ausführen, um dich einzuloggen.
 > Hinweis: Falls `python` bei dir auf Python 2 zeigt, stattdessen `python3`
 > bzw. `py -3` verwenden.
 
+## Portabel von USB-Stick (Windows, ohne Installation auf dem PC)
+
+Im Ordner [`portable-windows/`](portable-windows/) liegt eine Variante, die
+komplett von einem USB-Stick läuft, ohne irgendetwas auf dem jeweiligen
+Windows-PC zu installieren (kein Eintrag im Startmenü, keine
+Registry-Änderung, kein Systemdienst). Einmalig mit Internet `setup.ps1`
+ausführen, danach reicht `start.bat` — auch offline, auf jedem Windows-PC.
+Details in der [portable-windows/README.md](portable-windows/README.md).
+
+Nur die Ollama-Engine funktioniert dabei; die Claude-CLI-Engine braucht einen
+Login, der im Zugangsdatenspeicher des jeweiligen PCs liegt und sich nicht
+mit auf den Stick nehmen lässt.
+
 ## Ohne KI (komplett offline, ohne Installation)
 
 `ohne_ki.html` einfach per Doppelklick im Browser öffnen. Kein Server, kein
