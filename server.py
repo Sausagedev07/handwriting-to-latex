@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Lokaler Server: Handschrift (Canvas/Upload) -> LaTeX.
+Zwei wählbare Engines:
+  - "ollama": lokales Vision-Modell über Ollama (keine Cloud, kein API-Key)
+  - "claude": claude CLI (nutzt den bestehenden `claude`-Login, kein API-Key)
+"""
+import base64
+import json
+import os
+import re
+import subprocess
+import tempfile
+import urllib.request
+import urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+# Manche globalen ~/.claude/settings.json-Configs setzen diese env-Variablen, um
+# Modell-Aliase (sonnet/opus/haiku) auf einen eigenen Proxy umzubiegen. Läuft der
+# Proxy nicht (mehr), bricht jeder verschachtelte `claude`-Aufruf mit
+# "unrecognized_model" ab. Für unseren eigenen Unterprozess entfernen wir das,
+# damit die normalen Anthropic-Modelle verwendet werden.
+_CLAUDE_SUBPROCESS_ENV_BLOCKLIST = (
+    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    "ANTHROPIC_DEFAULT_FABLE_MODEL",
+)
+
+
+def claude_subprocess_env():
+    env = os.environ.copy()
+    for key in _CLAUDE_SUBPROCESS_ENV_BLOCKLIST:
+        env.pop(key, None)
+    return env
+
+HERE = Path(__file__).resolve().parent
+PORT = 8765
+
+OLLAMA_TAGS_URL = "http://127.0.0.1:11434/api/tags"
+OLLAMA_GENERATE_URL = "http://127.0.0.1:11434/api/generate"
+DEFAULT_OLLAMA_MODEL = "qwen2.5vl:7b"
+CLAUDE_MODELS = ["sonnet", "opus", "haiku"]
+DEFAULT_CLAUDE_MODEL = "sonnet"
+
+PROMPT = (
+    "You are an OCR system for handwritten mathematical formulas on a plain white background. "
+    "The handwriting uses ordinary Latin letters (a, b, c, x, y, z, ...) and digits (0-9) in a "
+    "typical algebra/calculus context - prefer common Latin letters like x, y, z over visually "
+    "similar Greek letters unless a Greek letter is clearly and unambiguously intended. "
+    "Transcribe the formula faithfully into LaTeX source. "
+    "Output ONLY the raw LaTeX code: no markdown code fences, no \\[ \\] or \\( \\) wrappers, "
+    "no surrounding $ or $$, no explanation, nothing else - just the bare LaTeX expression."
+)
+
+
+def strip_fences(text: str) -> str:
+    text = text.strip()
+    text = re.sub(r"^```(?:latex|tex)?\s*", "", text)
+    text = re.sub(r"\s*```$", "", text)
+    text = text.strip()
+    text = re.sub(r"^\\\[\s*", "", text)
+    text = re.sub(r"\s*\\\]$", "", text)
+    text = re.sub(r"^\\\(\s*", "", text)
+    text = re.sub(r"\s*\\\)$", "", text)
+    text = text.strip()
+    if text.startswith("$$") and text.endswith("$$"):
+        text = text[2:-2].strip()
+    elif text.startswith("$") and text.endswith("$"):
+        text = text[1:-1].strip()
+    return text
+
+
+def list_ollama_models():
+    try:
+        with urllib.request.urlopen(OLLAMA_TAGS_URL, timeout=3) as resp:
+            data = json.loads(resp.read())
+        names = [m["name"] for m in data.get("models", [])]
+        return names or [DEFAULT_OLLAMA_MODEL]
+    except Exception:
+        return []
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _send_json(self, status, payload):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path == "/":
+            html = (HERE / "index.html").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(html)))
+            self.end_headers()
+            self.wfile.write(html)
+            return
+        if self.path == "/models":
+            ollama_models = list_ollama_models()
+            self._send_json(200, {
+                "ollama": ollama_models,
+                "claude": CLAUDE_MODELS,
+                "defaults": {
+                    "ollama": ollama_models[0] if ollama_models else DEFAULT_OLLAMA_MODEL,
+                    "claude": DEFAULT_CLAUDE_MODEL,
+                },
+            })
+            return
+        self.send_response(404)
+        self.end_headers()
+
+    def do_POST(self):
+        if self.path != "/convert":
+            self.send_response(404)
+            self.end_headers()
+            return
+        try:
+            self._handle_convert()
+        except Exception as exc:  # last-resort safety net so the browser never hangs forever
+            print(f"[convert] unerwarteter Fehler: {exc!r}")
+            try:
+                self._send_json(500, {"error": f"Server-Fehler: {exc}"})
+            except Exception:
+                pass
+
+    def _handle_convert(self):
+        length = int(self.headers.get("Content-Length", 0))
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw)
+            image_b64 = data["image"].split(",", 1)[1]
+            image_bytes = base64.b64decode(image_b64)
+        except Exception:
+            print("[convert] ungültiges Bild im Request")
+            self._send_json(400, {"error": "Ungültiges Bild."})
+            return
+
+        engine = data.get("engine", "ollama")
+        model = data.get("model") or (DEFAULT_OLLAMA_MODEL if engine == "ollama" else DEFAULT_CLAUDE_MODEL)
+
+        print(f"[convert] Bild empfangen, Engine={engine}, Modell={model} …")
+
+        if engine == "claude":
+            latex, error = self._convert_via_claude(image_bytes, model)
+        else:
+            latex, error = self._convert_via_ollama(image_b64, model)
+
+        if error:
+            self._send_json(error[0], {"error": error[1]})
+            return
+        if not latex:
+            self._send_json(500, {"error": "Keine LaTeX-Ausgabe erhalten."})
+            return
+        self._send_json(200, {"latex": latex})
+
+    def _convert_via_ollama(self, image_b64, model):
+        req_body = json.dumps({
+            "model": model,
+            "prompt": PROMPT,
+            "images": [image_b64],
+            "stream": False,
+            "options": {"temperature": 0},
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            OLLAMA_GENERATE_URL,
+            data=req_body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                result = json.loads(resp.read())
+        except urllib.error.URLError as exc:
+            print(f"[convert] Ollama nicht erreichbar: {exc}")
+            return None, (502, "Ollama läuft nicht auf Port 11434. Starte es mit: brew services start ollama")
+        except TimeoutError:
+            print("[convert] Ollama: Timeout nach 120s")
+            return None, (504, "Das lokale Modell hat nicht rechtzeitig geantwortet (Timeout).")
+
+        raw_text = result.get("response", "")
+        print(f"[convert] Ollama-Antwort: {raw_text.strip()!r}")
+        return strip_fences(raw_text), None
+
+    def _convert_via_claude(self, image_bytes, model):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_path = Path(tmpdir)
+            (tmp_path / "input.png").write_bytes(image_bytes)
+            prompt = "Read the image at ./input.png. " + PROMPT
+            try:
+                result = subprocess.run(
+                    [
+                        "claude", "-p", prompt,
+                        "--model", model,
+                        "--allowedTools", "Read",
+                        "--permission-mode", "bypassPermissions",
+                        "--allow-dangerously-skip-permissions",
+                        "--permission-prompts", "none",
+                        "--safe-mode",
+                        "--output-format", "text",
+                    ],
+                    cwd=str(tmp_path),
+                    capture_output=True,
+                    text=True,
+                    stdin=subprocess.DEVNULL,
+                    env=claude_subprocess_env(),
+                    timeout=90,
+                )
+            except subprocess.TimeoutExpired:
+                print("[convert] claude CLI: Timeout nach 90s")
+                return None, (504, "Claude CLI hat nicht rechtzeitig geantwortet (Timeout).")
+            except FileNotFoundError:
+                print("[convert] claude CLI nicht gefunden")
+                return None, (500, "`claude` CLI nicht gefunden. Ist Claude Code installiert und im PATH?")
+
+        print(f"[convert] claude CLI beendet mit Code {result.returncode}")
+        if result.stderr.strip():
+            print(f"[convert] stderr: {result.stderr.strip()}")
+        print(f"[convert] stdout: {result.stdout.strip()!r}")
+
+        if result.returncode != 0:
+            err = (result.stderr or result.stdout or "unbekannter Fehler").strip()
+            return None, (500, f"claude CLI Fehler: {err}")
+
+        return strip_fences(result.stdout), None
+
+
+if __name__ == "__main__":
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    print(f"Handschrift -> LaTeX läuft auf http://127.0.0.1:{PORT}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass

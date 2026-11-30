@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>Handschrift → LaTeX (ohne KI)</title>
+<script>
+MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.js" defer></script>
+<style>
+  :root { --bg:#f5f5f7; --panel:#fff; --border:#d9d9df; --text:#1d1d1f; --accent:#2563eb; --sub:#6b6b70; }
+  * { box-sizing: border-box; }
+  body {
+    margin:0; padding:24px; background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    display:flex; flex-direction:column; align-items:center; gap:16px;
+  }
+  h1 { font-size:20px; margin:0; }
+  .sub { color:var(--sub); font-size:13px; margin-top:-8px; text-align:center; max-width:640px; }
+  .panel { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:16px; width:100%; max-width:720px; }
+  .row { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center; }
+  button {
+    border:1px solid var(--border); background:#fff; border-radius:8px;
+    padding:7px 12px; font-size:14px; cursor:pointer; color:var(--text);
+  }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.active { background:#111; color:#fff; border-color:#111; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  canvas#pad {
+    width:220px; height:220px; background:#fff; border:1px dashed var(--border);
+    border-radius:8px; touch-action:none; cursor:crosshair; display:block;
+  }
+  .padWrap { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; max-width:420px; }
+  .chip {
+    border:1px solid var(--border); border-radius:6px; padding:3px 9px;
+    font-size:14px; background:#fafafa; cursor:pointer;
+  }
+  .guess { font-size:13px; color:var(--sub); min-height:18px; }
+  .strip { display:flex; gap:6px; flex-wrap:wrap; min-height:68px; align-items:flex-end; padding:8px; background:#fafafa; border:1px solid var(--border); border-radius:8px; }
+  .token { display:flex; flex-direction:column; align-items:center; gap:2px; }
+  .token canvas { width:40px; height:40px; border:1px solid var(--border); border-radius:4px; background:#fff; }
+  .token select { font-size:11px; width:48px; }
+  .token .mode { font-size:10px; color:var(--sub); }
+  .token button { padding:0 4px; font-size:10px; line-height:16px; }
+  pre#latexOut { background:#0f1115; color:#e6e6e6; border-radius:8px; padding:12px; white-space:pre-wrap; word-break:break-word; font-size:13.5px; min-height:20px; }
+  .preview { background:#fafafa; border:1px solid var(--border); border-radius:8px; padding:12px; min-height:30px; font-size:16px; }
+</style>
+</head>
+<body>
+  <h1>Handschrift → LaTeX (ohne KI)</h1>
+  <div class="sub">Läuft komplett offline im Browser. Erkennung per klassischem Bild-Abgleich (Zeichen auf ein Raster normiert, mit vorgefertigten Schriftmustern verglichen) — kein KI-Modell, kein Server, keine Internetabfrage nötig (nur die Vorschau unten nutzt MathJax zum Rendern).</div>
+
+  <div class="panel">
+    <div class="padWrap">
+      <div>
+        <canvas id="pad" width="220" height="220"></canvas>
+        <div class="row" style="margin-top:8px">
+          <button id="clearPad">Feld leeren</button>
+          <button id="recognize" class="primary">Erkennen →</button>
+        </div>
+        <div class="guess" id="guess"></div>
+      </div>
+      <div style="flex:1; min-width:220px">
+        <div class="row" style="margin-top:0"><strong>Modus für nächstes Zeichen:</strong></div>
+        <div class="row" style="margin-top:4px">
+          <button id="modeNormal" class="active">Normal</button>
+          <button id="modeSup">Hochgestellt (^)</button>
+          <button id="modeSub">Tiefgestellt (_)</button>
+        </div>
+        <div class="row"><strong>Direkt einfügen:</strong></div>
+        <div class="chips" id="insertChips"></div>
+      </div>
+    </div>
+
+    <div class="row"><strong>Erkannte Zeichen</strong> <span style="color:var(--sub);font-size:12px">(falsch erkannt? im Dropdown korrigieren)</span></div>
+    <div class="strip" id="strip"></div>
+    <div class="row">
+      <button id="undo">Letztes entfernen</button>
+      <button id="resetAll">Alles löschen</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="row" style="margin-top:0"><strong>LaTeX</strong><button id="copy" style="margin-left:auto">Kopieren</button></div>
+    <pre id="latexOut"></pre>
+    <div class="row"><strong>Vorschau</strong></div>
+    <div class="preview" id="preview"></div>
+  </div>
+
+<script>
+/* ---------- Symbol-Erkennung per Raster-Schablonenvergleich (kein KI/ML) ---------- */
+const GRID = 20;
+const SYMBOLS = ['0','1','2','3','4','5','6','7','8','9','+','-','=','(',')','.','x','y','z','/'];
+const FONT_STACK = '"Segoe Script","Bradley Hand","Comic Sans MS",cursive';
+
+function blankCanvas(size) {
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, size, size);
+  return c;
+}
+
+// Findet die Bounding-Box aller nicht-weißen Pixel in einem Canvas.
+function boundingBox(ctx, w, h) {
+  const data = ctx.getImageData(0, 0, w, h).data;
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      // "dunkel" = Summe der RGB-Kanäle klein (nicht weiß)
+      const darkness = 255 * 3 - (data[i] + data[i + 1] + data[i + 2]);
+      if (darkness > 60) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) return null;
+  return { minX, minY, maxX, maxY };
+}
+
+// Croppt auf die Bounding-Box, skaliert (nicht proportional) auf GRID x GRID
+// und liest die Graustufen-"Dunkelheit" je Zelle als Merkmalsvektor.
+function rasterize(sourceCanvas) {
+  const w = sourceCanvas.width, h = sourceCanvas.height;
+  const ctx = sourceCanvas.getContext('2d');
+  const bb = boundingBox(ctx, w, h);
+  if (!bb) return null;
+  const padded = { x: bb.minX - 4, y: bb.minY - 4, w: (bb.maxX - bb.minX) + 8, h: (bb.maxY - bb.minY) + 8 };
+
+  const small = document.createElement('canvas');
+  small.width = GRID; small.height = GRID;
+  const sctx = small.getContext('2d');
+  sctx.fillStyle = '#fff';
+  sctx.fillRect(0, 0, GRID, GRID);
+  sctx.drawImage(sourceCanvas, padded.x, padded.y, padded.w, padded.h, 0, 0, GRID, GRID);
+
+  const data = sctx.getImageData(0, 0, GRID, GRID).data;
+  const vec = new Float32Array(GRID * GRID);
+  for (let i = 0; i < GRID * GRID; i++) {
+    const darkness = 255 * 3 - (data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2]);
+    vec[i] = Math.max(0, Math.min(1, darkness / (255 * 3)));
+  }
+  return vec;
+}
+
+function distance(a, b) {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; s += d * d; }
+  return Math.sqrt(s);
+}
+
+// Referenz-Schablonen einmalig aus dem Zeichensatz der Schrift erzeugen (rein deterministisch, kein Training).
+const templates = {};
+(function buildTemplates() {
+  const size = 200;
+  for (const sym of SYMBOLS) {
+    const c = blankCanvas(size);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#000';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `160px ${FONT_STACK}`;
+    ctx.fillText(sym, size / 2, size / 2 + 8);
+    const vec = rasterize(c);
+    if (vec) templates[sym] = vec;
+  }
+})();
+
+function recognize(sourceCanvas) {
+  const vec = rasterize(sourceCanvas);
+  if (!vec) return null;
+  let best = null, bestDist = Infinity;
+  for (const sym in templates) {
+    const d = distance(vec, templates[sym]);
+    if (d < bestDist) { bestDist = d; best = sym; }
+  }
+  const maxDist = Math.sqrt(GRID * GRID); // theoretisches Maximum (alle Zellen komplett verschieden)
+  const confidence = Math.max(0, 1 - bestDist / maxDist);
+  return { symbol: best, confidence };
+}
+
+/* ---------- Zeichenfläche ---------- */
+const pad = document.getElementById('pad');
+const padCtx = pad.getContext('2d');
+function resetPad() {
+  padCtx.fillStyle = '#fff';
+  padCtx.fillRect(0, 0, pad.width, pad.height);
+  padCtx.strokeStyle = '#000';
+  padCtx.lineWidth = 10;
+  padCtx.lineCap = 'round';
+  padCtx.lineJoin = 'round';
+}
+resetPad();
+
+let drawing = false, last = null;
+function posOnPad(e) {
+  const r = pad.getBoundingClientRect();
+  const sx = pad.width / r.width, sy = pad.height / r.height;
+  const p = e.touches ? e.touches[0] : e;
+  return { x: (p.clientX - r.left) * sx, y: (p.clientY - r.top) * sy };
+}
+pad.addEventListener('mousedown', e => { e.preventDefault(); drawing = true; last = posOnPad(e); });
+pad.addEventListener('mousemove', e => {
+  if (!drawing) return; e.preventDefault();
+  const p = posOnPad(e);
+  padCtx.beginPath(); padCtx.moveTo(last.x, last.y); padCtx.lineTo(p.x, p.y); padCtx.stroke();
+  last = p;
+});
+window.addEventListener('mouseup', () => drawing = false);
+pad.addEventListener('touchstart', e => { e.preventDefault(); drawing = true; last = posOnPad(e); }, { passive: false });
+pad.addEventListener('touchmove', e => {
+  if (!drawing) return; e.preventDefault();
+  const p = posOnPad(e);
+  padCtx.beginPath(); padCtx.moveTo(last.x, last.y); padCtx.lineTo(p.x, p.y); padCtx.stroke();
+  last = p;
+}, { passive: false });
+pad.addEventListener('touchend', () => drawing = false);
+
+document.getElementById('clearPad').onclick = () => { resetPad(); document.getElementById('guess').textContent = ''; };
+
+/* ---------- Modus (normal / hoch / tief) ---------- */
+let mode = 'normal';
+function setMode(m) {
+  mode = m;
+  for (const id of ['modeNormal', 'modeSup', 'modeSub']) document.getElementById(id).classList.remove('active');
+  ({ normal: 'modeNormal', sup: 'modeSup', sub: 'modeSub' })[m] &&
+    document.getElementById(({ normal: 'modeNormal', sup: 'modeSup', sub: 'modeSub' })[m]).classList.add('active');
+}
+document.getElementById('modeNormal').onclick = () => setMode('normal');
+document.getElementById('modeSup').onclick = () => setMode('sup');
+document.getElementById('modeSub').onclick = () => setMode('sub');
+
+/* ---------- Direkt-einfügen Chips (Bruch, Wurzel, griechische Buchstaben, Operatoren) ---------- */
+const DIRECT_INSERTS = [
+  ['÷ Bruch', '\\frac{}{}'],
+  ['√', '\\sqrt{}'],
+  ['π', '\\pi'],
+  ['·', '\\cdot'],
+  ['≤', '\\leq'],
+  ['≥', '\\geq'],
+  ['∞', '\\infty'],
+  ['α', '\\alpha'],
+  ['Leerzeichen', '\\ '],
+];
+const chipsEl = document.getElementById('insertChips');
+for (const [label, latex] of DIRECT_INSERTS) {
+  const b = document.createElement('div');
+  b.className = 'chip';
+  b.textContent = label;
+  b.onclick = () => addToken({ kind: 'literal', latex, label });
+  chipsEl.appendChild(b);
+}
+
+/* ---------- Token-Leiste + LaTeX-Zusammenbau ---------- */
+const tokens = []; // { kind: 'symbol'|'literal', symbol?, latex, mode, thumb? }
+const stripEl = document.getElementById('strip');
+
+function addToken(t) {
+  t.mode = t.kind === 'literal' ? 'normal' : mode;
+  tokens.push(t);
+  renderStrip();
+  renderOutput();
+}
+
+function renderStrip() {
+  stripEl.innerHTML = '';
+  tokens.forEach((t, idx) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'token';
+
+    if (t.thumb) {
+      const c = document.createElement('canvas');
+      c.width = 40; c.height = 40;
+      c.getContext('2d').drawImage(t.thumb, 0, 0, 40, 40);
+      wrap.appendChild(c);
+    } else {
+      const span = document.createElement('div');
+      span.style.fontSize = '18px';
+      span.textContent = t.label || t.latex;
+      wrap.appendChild(span);
+    }
+
+    if (t.kind === 'symbol') {
+      const sel = document.createElement('select');
+      for (const s of SYMBOLS) {
+        const opt = document.createElement('option');
+        opt.value = s; opt.textContent = s;
+        if (s === t.symbol) opt.selected = true;
+        sel.appendChild(opt);
+      }
+      sel.onchange = () => { t.symbol = sel.value; t.latex = sel.value; renderOutput(); };
+      wrap.appendChild(sel);
+    }
+
+    const modeLabel = document.createElement('div');
+    modeLabel.className = 'mode';
+    modeLabel.textContent = t.mode === 'sup' ? '^' : t.mode === 'sub' ? '_' : '';
+    wrap.appendChild(modeLabel);
+
+    const del = document.createElement('button');
+    del.textContent = '✕';
+    del.onclick = () => { tokens.splice(idx, 1); renderStrip(); renderOutput(); };
+    wrap.appendChild(del);
+
+    stripEl.appendChild(wrap);
+  });
+}
+
+function renderOutput() {
+  let out = '';
+  let i = 0;
+  while (i < tokens.length) {
+    const t = tokens[i];
+    if (t.mode === 'sup' || t.mode === 'sub') {
+      let run = '';
+      const m = t.mode;
+      while (i < tokens.length && tokens[i].mode === m) { run += tokens[i].latex; i++; }
+      out += (m === 'sup' ? '^{' : '_{') + run + '}';
+    } else {
+      out += t.latex;
+      i++;
+    }
+  }
+  document.getElementById('latexOut').textContent = out;
+  const preview = document.getElementById('preview');
+  preview.innerHTML = out ? ('$$' + out + '$$') : '';
+  if (window.MathJax && window.MathJax.typesetPromise) window.MathJax.typesetPromise([preview]);
+}
+
+document.getElementById('recognize').onclick = () => {
+  const result = recognize(pad);
+  const guessEl = document.getElementById('guess');
+  if (!result) { guessEl.textContent = 'Nichts erkannt — bitte zuerst zeichnen.'; return; }
+  guessEl.textContent = `Erkannt: "${result.symbol}" (Sicherheit ${(result.confidence * 100).toFixed(0)}%) — ggf. im Dropdown korrigieren`;
+  const thumb = blankCanvas(40);
+  thumb.getContext('2d').drawImage(pad, 0, 0, 40, 40);
+  addToken({ kind: 'symbol', symbol: result.symbol, latex: result.symbol, thumb });
+  resetPad();
+};
+
+document.getElementById('undo').onclick = () => { tokens.pop(); renderStrip(); renderOutput(); };
+document.getElementById('resetAll').onclick = () => { tokens.length = 0; renderStrip(); renderOutput(); resetPad(); };
+document.getElementById('copy').onclick = () => {
+  navigator.clipboard.writeText(document.getElementById('latexOut').textContent);
+  const btn = document.getElementById('copy');
+  const old = btn.textContent;
+  btn.textContent = 'Kopiert!';
+  setTimeout(() => (btn.textContent = old), 1200);
+};
+</script>
+</body>
+</html>

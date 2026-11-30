@@ -1,0 +1,110 @@
+# Handschrift → LaTeX
+
+Kleine lokale Web-App: Handschrift auf einer Zeichenfläche zeichnen (oder ein Bild
+hochladen) und automatisch in LaTeX-Quellcode umwandeln lassen.
+
+Es gibt zwei unabhängige Varianten in diesem Repo:
+
+1. **Mit KI** (`index.html` + `server.py`) — deutlich genauer, braucht eine der
+   beiden Engines:
+   - **Lokales Modell über [Ollama](https://ollama.com)** — läuft komplett
+     offline auf deinem Rechner, kein API-Key, keine Cloud.
+   - **[Claude Code](https://claude.com/claude-code) CLI** — nutzt deinen
+     bestehenden `claude`-Login, kein API-Key.
+
+   Die Engine lässt sich in der Oberfläche jederzeit umschalten.
+
+2. **Ohne KI** (`ohne_ki.html`) — läuft komplett offline im Browser, keine
+   Installation, kein Server nötig. Erkennung per klassischem Bild-Abgleich
+   (Zeichen auf ein Raster normiert, mit generierten Schriftmustern verglichen)
+   statt eines KI-Modells. Dadurch deutlich ungenauer, aber garantiert ohne
+   jede externe Abhängigkeit.
+
+## Voraussetzungen
+
+- Python 3.8 oder neuer (nur für die KI-Variante; `ohne_ki.html` braucht nur
+  einen Browser)
+- Für die lokale KI-Engine: [Ollama](https://ollama.com/download)
+- Für die Claude-Engine: [Claude Code](https://claude.com/claude-code)
+  installiert und eingeloggt
+
+## Installation — macOS
+
+```bash
+# Ollama installieren (für die lokale Engine)
+brew install ollama
+brew services start ollama
+ollama pull qwen2.5vl:7b
+
+# Repo klonen
+git clone https://github.com/Sausagedev07/handwriting-to-latex.git
+cd handwriting-to-latex
+
+# Server starten
+python3 server.py
+```
+
+Danach `http://127.0.0.1:8765` im Browser öffnen.
+
+Für die Claude-Engine zusätzlich [Claude Code](https://claude.com/claude-code)
+installieren und einmal `claude` ausführen, um dich einzuloggen — kein API-Key
+nötig.
+
+## Installation — Windows
+
+```powershell
+# Ollama für Windows installieren: https://ollama.com/download/windows
+ollama pull qwen2.5vl:7b
+
+# Repo klonen
+git clone https://github.com/Sausagedev07/handwriting-to-latex.git
+cd handwriting-to-latex
+
+# Server starten
+python server.py
+```
+
+Danach `http://127.0.0.1:8765` im Browser öffnen.
+
+Für die Claude-Engine zusätzlich Claude Code für Windows installieren und
+einmal `claude` ausführen, um dich einzuloggen.
+
+> Hinweis: Falls `python` bei dir auf Python 2 zeigt, stattdessen `python3`
+> bzw. `py -3` verwenden.
+
+## Ohne KI (komplett offline, ohne Installation)
+
+`ohne_ki.html` einfach per Doppelklick im Browser öffnen. Kein Server, kein
+Python, keine Installation — läuft sofort, auf macOS und Windows gleichermaßen.
+Die Erkennungsqualität ist allerdings spürbar schlechter als bei den
+KI-Varianten.
+
+## Wie es funktioniert
+
+- `index.html` — Zeichenfläche/Upload, Engine- und Modellauswahl, LaTeX-Ausgabe
+  mit MathJax-Vorschau.
+- `server.py` — winziger lokaler HTTP-Server (nur Python-Standardbibliothek,
+  keine Abhängigkeiten). Leitet das gezeichnete Bild je nach gewählter Engine
+  entweder an die lokale Ollama-API (`127.0.0.1:11434`) oder an die `claude`
+  CLI weiter und schickt das LaTeX-Ergebnis zurück an die Seite.
+- `ohne_ki.html` — eigenständige Seite ohne Server: normiert das gezeichnete
+  Zeichen auf ein Raster und vergleicht es mit zur Laufzeit erzeugten
+  Schriftmustern.
+
+## Lizenz- und Datenschutz-Hinweise
+
+- Dieses Repo enthält **keine** KI-Modelle, Modellgewichte oder sonstigen
+  Binärdateien — nur den Code für Server und Oberfläche.
+- Ollama lädt das Modell (standardmäßig `qwen2.5vl:7b`) bei Bedarf selbst
+  herunter. Prüfe vor einer kommerziellen Nutzung die jeweils aktuellen
+  Lizenzbedingungen auf der [Ollama-Modellseite](https://ollama.com/library/qwen2.5vl) —
+  je nach Modellgröße/Version können unterschiedliche Lizenzen gelten.
+- Die Claude-Engine nutzt deinen eigenen, bestehenden Claude-Code-Login; es
+  werden keine Zugangsdaten in diesem Repo gespeichert oder übertragen.
+- Gezeichnete/hochgeladene Bilder verlassen deinen Rechner nur, wenn du die
+  Claude-Engine wählst (Anfrage an Anthropic über deinen eigenen Login); bei
+  der Ollama-Engine und bei `ohne_ki.html` bleibt alles lokal.
+
+## Lizenz
+
+MIT — siehe [LICENSE](LICENSE).
