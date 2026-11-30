@@ -14,6 +14,15 @@ Es gibt zwei unabhängige Varianten in diesem Repo:
 
    Die Engine lässt sich in der Oberfläche jederzeit umschalten.
 
+   Die Oberfläche hat drei Spalten: links die Zeichenfläche/Upload, in der
+   Mitte das (editierbare) LaTeX-Ergebnis mit Vorschau, rechts ein Verlauf
+   gespeicherter Seiten. "Speichern & neue Seite" legt die aktuelle Seite im
+   Verlauf ab und öffnet eine leere. Ein Klick auf einen Verlaufseintrag
+   speichert die aktuelle Seite automatisch und lädt den alten Eintrag inkl.
+   seines LaTeX-Codes zum Weiterbearbeiten. Der ganze Verlauf lässt sich als
+   PDF (Browser-Druckdialog) oder Word (.doc) exportieren. Der Verlauf wird
+   nur lokal im Browser gespeichert (`localStorage`), nicht auf dem Server.
+
 2. **Ohne KI** (`ohne_ki.html`) — läuft komplett offline im Browser, keine
    Installation, kein Server nötig. Erkennung per klassischem Bild-Abgleich
    (Zeichen auf ein Raster normiert, mit generierten Schriftmustern verglichen)

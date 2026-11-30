@@ -8,7 +8,7 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.js" defer></script>
 <style>
-  :root { --bg: #f5f5f7; --panel: #fff; --border: #d9d9df; --text: #1d1d1f; --accent: #2563eb; }
+  :root { --bg: #f5f5f7; --panel: #fff; --border: #d9d9df; --text: #1d1d1f; --accent: #2563eb; --muted: #6b6b70; }
   * { box-sizing: border-box; }
   body {
     margin: 0; padding: 24px; background: var(--bg); color: var(--text);
@@ -16,87 +16,132 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
     display: flex; flex-direction: column; align-items: center; gap: 16px;
   }
   h1 { font-size: 20px; margin: 0; }
-  .sub { color: #6b6b70; font-size: 13px; margin-top: -8px; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: -8px; }
+  .layout { display: flex; flex-wrap: wrap; gap: 16px; width: 100%; max-width: 1280px; align-items: flex-start; }
   .panel {
     background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
-    padding: 16px; width: 100%; max-width: 640px;
+    padding: 16px;
   }
+  .col-input, .col-output { flex: 1 1 380px; min-width: 0; }
+  .col-history { flex: 0 1 300px; min-width: 260px; }
   canvas {
     width: 100%; aspect-ratio: 2 / 1; background: #fff; border: 1px dashed var(--border);
     border-radius: 8px; touch-action: none; cursor: crosshair; display: block;
   }
   .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+  .row.head { margin-top: 0; justify-content: space-between; }
   button, label.filebtn {
     border: 1px solid var(--border); background: #fff; border-radius: 8px;
     padding: 8px 14px; font-size: 14px; cursor: pointer; color: var(--text);
   }
   button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.ghost { background: transparent; }
   button:disabled { opacity: .5; cursor: not-allowed; }
   input[type=file] { display: none; }
   select {
     border: 1px solid var(--border); background: #fff; border-radius: 8px;
     padding: 7px 10px; font-size: 14px; color: var(--text);
   }
-  .engineRow { font-size: 13px; color: #6b6b70; }
-  pre {
-    background: #0f1115; color: #e6e6e6; border-radius: 8px; padding: 12px;
-    white-space: pre-wrap; word-break: break-word; font-size: 13.5px; min-height: 40px;
+  .engineRow { font-size: 13px; color: var(--muted); }
+  textarea#latexOut {
+    width: 100%; background: #0f1115; color: #e6e6e6; border: none; border-radius: 8px; padding: 12px;
+    font-size: 13.5px; font-family: ui-monospace, "SF Mono", Consolas, monospace; min-height: 90px;
+    resize: vertical;
   }
   .preview {
     background: #fafafa; border: 1px solid var(--border); border-radius: 8px;
-    padding: 12px; min-height: 40px; font-size: 16px;
+    padding: 12px; min-height: 40px; font-size: 16px; margin-top: 12px;
   }
-  .status { font-size: 13px; color: #6b6b70; min-height: 18px; }
+  .status { font-size: 13px; color: var(--muted); min-height: 18px; margin-top: 8px; }
   .status.err { color: #c0392b; }
-  img.preview-img { max-width: 100%; border-radius: 8px; border: 1px solid var(--border); }
+
+  .histList { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; max-height: 70vh; overflow-y: auto; }
+  .histItem {
+    display: flex; gap: 8px; align-items: center; border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px; cursor: pointer; background: #fff;
+  }
+  .histItem:hover { background: #f5f5f7; }
+  .histItem.active { border-color: var(--accent); background: #eef2ff; }
+  .histThumb { width: 48px; height: 48px; object-fit: contain; background: #fff; border: 1px solid var(--border); border-radius: 4px; flex-shrink: 0; }
+  .histMeta { flex: 1; min-width: 0; }
+  .histDate { font-size: 11px; color: var(--muted); }
+  .histLatex { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .histDelete {
+    border: none; background: transparent; color: var(--muted); cursor: pointer; font-size: 14px;
+    padding: 2px 6px; border-radius: 6px; flex-shrink: 0;
+  }
+  .histDelete:hover { background: #fde8e8; color: #c0392b; }
+  .histEmpty { font-size: 13px; color: var(--muted); margin-top: 12px; }
 </style>
 </head>
 <body>
   <h1>Handschrift → LaTeX</h1>
   <div class="sub">Engine wählbar: lokales Modell (Ollama, keine Cloud) oder Claude CLI (eigener Login)</div>
 
-  <div class="panel">
-    <div class="row engineRow" style="margin-top:0">
-      <label for="engine">Engine:</label>
-      <select id="engine">
-        <option value="ollama">Lokal (Ollama)</option>
-        <option value="claude">Claude CLI</option>
-      </select>
-      <label for="model">Modell:</label>
-      <select id="model"></select>
+  <div class="layout">
+    <div class="panel col-input">
+      <div class="row engineRow" style="margin-top:0">
+        <label for="engine">Engine:</label>
+        <select id="engine">
+          <option value="ollama">Lokal (Ollama)</option>
+          <option value="claude">Claude CLI</option>
+        </select>
+        <label for="model">Modell:</label>
+        <select id="model"></select>
+      </div>
+      <canvas id="pad" width="800" height="400"></canvas>
+      <div class="row">
+        <button id="clear">Löschen</button>
+        <label class="filebtn" for="file">Bild hochladen…</label>
+        <input type="file" id="file" accept="image/*">
+        <button id="convert" class="primary">In LaTeX umwandeln</button>
+      </div>
+      <div class="row">
+        <button id="saveNew" style="margin-left:auto">Speichern &amp; neue Seite</button>
+      </div>
+      <div class="status" id="status"></div>
     </div>
-    <canvas id="pad" width="800" height="400"></canvas>
-    <div class="row">
-      <button id="clear">Löschen</button>
-      <label class="filebtn" for="file">Bild hochladen…</label>
-      <input type="file" id="file" accept="image/*">
-      <button id="convert" class="primary">In LaTeX umwandeln</button>
-    </div>
-    <div class="status" id="status"></div>
-  </div>
 
-  <div class="panel" id="resultPanel" style="display:none">
-    <div class="row" style="margin-top:0">
-      <strong>LaTeX</strong>
-      <button id="copy" style="margin-left:auto">Kopieren</button>
+    <div class="panel col-output">
+      <div class="row head">
+        <strong>LaTeX</strong>
+        <button id="copy">Kopieren</button>
+      </div>
+      <textarea id="latexOut" placeholder="Hier erscheint das Ergebnis - oder tippe direkt, um eine gespeicherte Seite zu bearbeiten."></textarea>
+      <div class="row" style="margin-top:12px"><strong>Vorschau</strong></div>
+      <div class="preview" id="preview"></div>
     </div>
-    <pre id="latexOut"></pre>
-    <div class="row"><strong>Vorschau</strong></div>
-    <div class="preview" id="preview"></div>
+
+    <div class="panel col-history">
+      <div class="row head">
+        <strong>Verlauf</strong>
+      </div>
+      <div class="row">
+        <button id="exportPdf" class="ghost">Als PDF</button>
+        <button id="exportWord" class="ghost">Als Word</button>
+      </div>
+      <div class="histList" id="histList"></div>
+      <div class="histEmpty" id="histEmpty">Noch nichts gespeichert.</div>
+    </div>
   </div>
 
 <script>
+/* ---------- Zeichenfläche ---------- */
 const canvas = document.getElementById('pad');
 const ctx = canvas.getContext('2d');
-ctx.fillStyle = '#fff';
-ctx.fillRect(0, 0, canvas.width, canvas.height);
-ctx.strokeStyle = '#000';
-ctx.lineWidth = 4;
-ctx.lineCap = 'round';
-ctx.lineJoin = 'round';
+let dirty = false; // true sobald die aktuelle Seite Inhalt hat (gezeichnet/hochgeladen)
+
+function resetCanvas() {
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+}
+resetCanvas();
 
 let drawing = false, last = null;
-let uploadedImage = null; // data URL if user uploaded a file instead of drawing
 
 function pos(e) {
   const r = canvas.getBoundingClientRect();
@@ -104,7 +149,7 @@ function pos(e) {
   const p = e.touches ? e.touches[0] : e;
   return { x: (p.clientX - r.left) * sx, y: (p.clientY - r.top) * sy };
 }
-function start(e) { e.preventDefault(); drawing = true; last = pos(e); uploadedImage = null; }
+function start(e) { e.preventDefault(); drawing = true; last = pos(e); dirty = true; }
 function move(e) {
   if (!drawing) return;
   e.preventDefault();
@@ -125,9 +170,8 @@ canvas.addEventListener('touchmove', move, { passive: false });
 canvas.addEventListener('touchend', end);
 
 document.getElementById('clear').onclick = () => {
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  uploadedImage = null;
+  resetCanvas();
+  dirty = false;
 };
 
 document.getElementById('file').onchange = (e) => {
@@ -135,24 +179,26 @@ document.getElementById('file').onchange = (e) => {
   if (!f) return;
   const reader = new FileReader();
   reader.onload = (ev) => {
-    uploadedImage = ev.target.result;
     const img = new Image();
     img.onload = () => {
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      resetCanvas();
       const scale = Math.min(canvas.width / img.width, canvas.height / img.height);
       const w = img.width * scale, h = img.height * scale;
       ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+      dirty = true;
     };
-    img.src = uploadedImage;
+    img.src = ev.target.result;
   };
   reader.readAsDataURL(f);
 };
 
+/* ---------- Engine / Modell ---------- */
 const statusEl = document.getElementById('status');
 const convertBtn = document.getElementById('convert');
 const engineSel = document.getElementById('engine');
 const modelSel = document.getElementById('model');
+const latexOut = document.getElementById('latexOut');
+const preview = document.getElementById('preview');
 
 let availableModels = { ollama: [], claude: [], defaults: {} };
 
@@ -181,6 +227,15 @@ async function loadModels() {
 engineSel.onchange = populateModelSelect;
 loadModels();
 
+function renderPreview() {
+  const val = latexOut.value.trim();
+  preview.innerHTML = val ? ('$$' + val.replace(/^\$+|\$+$/g, '') + '$$') : '';
+  if (window.MathJax && window.MathJax.typesetPromise) {
+    window.MathJax.typesetPromise([preview]);
+  }
+}
+latexOut.addEventListener('input', renderPreview);
+
 convertBtn.onclick = async () => {
   const dataUrl = canvas.toDataURL('image/png');
   const engine = engineSel.value;
@@ -188,7 +243,6 @@ convertBtn.onclick = async () => {
   convertBtn.disabled = true;
   statusEl.className = 'status';
   statusEl.textContent = (engine === 'claude' ? 'Claude' : 'Lokales Modell') + ' liest die Handschrift … (kann 10–30s dauern)';
-  document.getElementById('resultPanel').style.display = 'none';
   try {
     const res = await fetch('/convert', {
       method: 'POST',
@@ -197,13 +251,8 @@ convertBtn.onclick = async () => {
     });
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
-    document.getElementById('latexOut').textContent = '$' + data.latex + '$';
-    const preview = document.getElementById('preview');
-    preview.innerHTML = '$$' + data.latex + '$$';
-    document.getElementById('resultPanel').style.display = 'block';
-    if (window.MathJax && window.MathJax.typesetPromise) {
-      window.MathJax.typesetPromise([preview]);
-    }
+    latexOut.value = '$' + data.latex + '$';
+    renderPreview();
     statusEl.textContent = 'Fertig.';
   } catch (err) {
     statusEl.className = 'status err';
@@ -214,12 +263,199 @@ convertBtn.onclick = async () => {
 };
 
 document.getElementById('copy').onclick = () => {
-  const text = document.getElementById('latexOut').textContent;
-  navigator.clipboard.writeText(text);
+  navigator.clipboard.writeText(latexOut.value);
   const btn = document.getElementById('copy');
   const old = btn.textContent;
   btn.textContent = 'Kopiert!';
   setTimeout(() => (btn.textContent = old), 1200);
+};
+
+/* ---------- Verlauf ---------- */
+const STORAGE_KEY = 'htl_history_v1';
+let history = [];
+let activeId = null;
+
+function loadHistory() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    history = raw ? JSON.parse(raw) : [];
+  } catch (err) {
+    history = [];
+  }
+}
+function persistHistory() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(history));
+  } catch (err) {
+    statusEl.className = 'status err';
+    statusEl.textContent = 'Verlauf konnte nicht gespeichert werden (Speicher voll?).';
+  }
+}
+
+function hasContent() {
+  return dirty || latexOut.value.trim() !== '';
+}
+
+function currentSnapshot() {
+  return { image: canvas.toDataURL('image/png'), latex: latexOut.value };
+}
+
+// Schreibt den aktuellen Zettel in den Verlauf: aktualisiert den aktiven Eintrag,
+// oder legt - falls noch keiner aktiv ist - einen neuen an.
+function commitCurrent() {
+  if (!hasContent()) return;
+  const snap = currentSnapshot();
+  if (activeId) {
+    const entry = history.find((h) => h.id === activeId);
+    if (entry) { entry.image = snap.image; entry.latex = snap.latex; }
+  } else {
+    const entry = { id: 'p' + Date.now() + Math.random().toString(36).slice(2, 7), createdAt: Date.now(), ...snap };
+    history.push(entry);
+    activeId = entry.id;
+  }
+  persistHistory();
+  renderHistoryList();
+}
+
+function clearEditor() {
+  resetCanvas();
+  dirty = false;
+  latexOut.value = '';
+  renderPreview();
+  statusEl.className = 'status';
+  statusEl.textContent = '';
+  activeId = null;
+  renderHistoryList();
+}
+
+function loadEntry(id) {
+  commitCurrent();
+  const entry = history.find((h) => h.id === id);
+  if (!entry) return;
+  const img = new Image();
+  img.onload = () => {
+    resetCanvas();
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  };
+  img.src = entry.image;
+  dirty = true;
+  latexOut.value = entry.latex;
+  renderPreview();
+  activeId = id;
+  statusEl.className = 'status';
+  statusEl.textContent = '';
+  renderHistoryList();
+}
+
+function deleteEntry(id) {
+  history = history.filter((h) => h.id !== id);
+  if (activeId === id) activeId = null;
+  persistHistory();
+  renderHistoryList();
+}
+
+function fmtDate(ts) {
+  const d = new Date(ts);
+  return d.toLocaleDateString('de-DE') + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+}
+
+function renderHistoryList() {
+  const listEl = document.getElementById('histList');
+  const emptyEl = document.getElementById('histEmpty');
+  listEl.innerHTML = '';
+  emptyEl.style.display = history.length ? 'none' : 'block';
+  for (const entry of history) {
+    const item = document.createElement('div');
+    item.className = 'histItem' + (entry.id === activeId ? ' active' : '');
+    item.innerHTML =
+      '<img class="histThumb" src="' + entry.image + '">' +
+      '<div class="histMeta">' +
+        '<div class="histDate">' + fmtDate(entry.createdAt) + '</div>' +
+        '<div class="histLatex"></div>' +
+      '</div>' +
+      '<button class="histDelete" title="Löschen">×</button>';
+    item.querySelector('.histLatex').textContent = entry.latex || '(leer)';
+    item.addEventListener('click', (e) => {
+      if (e.target.closest('.histDelete')) return;
+      loadEntry(entry.id);
+    });
+    item.querySelector('.histDelete').addEventListener('click', (e) => {
+      e.stopPropagation();
+      deleteEntry(entry.id);
+    });
+    listEl.appendChild(item);
+  }
+}
+
+document.getElementById('saveNew').onclick = () => {
+  commitCurrent();
+  clearEditor();
+};
+
+loadHistory();
+renderHistoryList();
+
+/* ---------- Export ---------- */
+function escapeHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function buildExportSections() {
+  commitCurrent();
+  return history.map((entry, i) =>
+    '<div class="export-page">' +
+      '<h2>Seite ' + (i + 1) + ' — ' + fmtDate(entry.createdAt) + '</h2>' +
+      '<img src="' + entry.image + '" style="max-width:360px;border:1px solid #ccc;display:block;margin-bottom:12px">' +
+      '<p><strong>LaTeX:</strong></p>' +
+      '<pre style="white-space:pre-wrap;background:#f3f3f3;padding:10px;border-radius:6px">' + escapeHtml(entry.latex) + '</pre>' +
+    '</div>'
+  ).join('\n');
+}
+
+document.getElementById('exportPdf').onclick = () => {
+  if (!history.length && !hasContent()) {
+    statusEl.className = 'status err';
+    statusEl.textContent = 'Verlauf ist leer - nichts zu exportieren.';
+    return;
+  }
+  const sections = buildExportSections();
+  const win = window.open('', '_blank');
+  if (!win) {
+    statusEl.className = 'status err';
+    statusEl.textContent = 'Popup wurde blockiert - bitte Popups für diese Seite erlauben.';
+    return;
+  }
+  win.document.write(
+    '<!doctype html><html><head><meta charset="utf-8"><title>Handschrift-Verlauf</title>' +
+    '<style>' +
+    'body{font-family:-apple-system,Arial,sans-serif;padding:24px;color:#111}' +
+    '.export-page{page-break-after:always}' +
+    'h2{font-size:16px}' +
+    '</style></head><body>' + sections + '</body></html>'
+  );
+  win.document.close();
+  win.onload = () => { win.focus(); win.print(); };
+};
+
+document.getElementById('exportWord').onclick = () => {
+  if (!history.length && !hasContent()) {
+    statusEl.className = 'status err';
+    statusEl.textContent = 'Verlauf ist leer - nichts zu exportieren.';
+    return;
+  }
+  const sections = buildExportSections();
+  const html =
+    '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">' +
+    '<head><meta charset="utf-8"><title>Handschrift-Verlauf</title></head><body>' + sections + '</body></html>';
+  const blob = new Blob(['﻿', html], { type: 'application/msword' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'handschrift-verlauf.doc';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 };
 </script>
 </body>
