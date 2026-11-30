@@ -1,0 +1,5 @@
+python-embed/
+ollama/
+models/
+_python.tar.gz
+_ollama.tgz

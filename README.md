@@ -85,6 +85,15 @@ Nur die Ollama-Engine funktioniert dabei; die Claude-CLI-Engine braucht einen
 Login, der im Zugangsdatenspeicher des jeweiligen PCs liegt und sich nicht
 mit auf den Stick nehmen lässt.
 
+## Portabel von USB-Stick (macOS, ohne Installation auf dem Mac)
+
+Analog dazu liegt im Ordner [`portable-mac/`](portable-mac/) die gleiche
+portable Variante für macOS: `setup.command` einmalig mit Internet
+ausführen (lädt ein eigenständiges Python + Ollama als reines Programm,
+kein Installer/.pkg/.app, + das Modell), danach reicht `start.command` —
+auch offline, auf jedem Mac (Intel oder Apple Silicon). Details in der
+[portable-mac/README.md](portable-mac/README.md).
+
 ## Ohne KI (komplett offline, ohne Installation)
 
 `ohne_ki.html` einfach per Doppelklick im Browser öffnen. Kein Server, kein
