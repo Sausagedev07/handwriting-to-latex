@@ -32,6 +32,22 @@ PROMPT = (
 )
 
 
+TEXT_PROMPT = (
+    "You are an OCR system for handwritten text on a plain white background. "
+    "The text is most likely German. Transcribe exactly what is written, as plain text. "
+    "Do NOT convert anything to LaTeX or math notation - keep numbers and symbols as the "
+    "plain characters that were written. "
+    "Output ONLY the transcribed text: no markdown, no code fences, no quotes, no explanation."
+)
+
+
+def strip_text_fences(text: str) -> str:
+    text = text.strip()
+    text = re.sub(r"^```[a-z]*\s*", "", text)
+    text = re.sub(r"\s*```$", "", text)
+    return text.strip()
+
+
 def strip_fences(text: str) -> str:
     text = text.strip()
     text = re.sub(r"^```(?:latex|tex)?\s*", "", text)
@@ -95,11 +111,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "Ungültiges Bild."})
             return
 
-        print(f"[convert] Bild empfangen, Modell={FIXED_MODEL} …")
+        # mode "text": reine Texterkennung (kein LaTeX), sonst Formel -> LaTeX
+        text_mode = data.get("mode") == "text"
+        print(f"[convert] Bild empfangen, Modell={FIXED_MODEL}, Modus={'text' if text_mode else 'latex'} …")
 
         req_body = json.dumps({
             "model": FIXED_MODEL,
-            "prompt": PROMPT,
+            "prompt": TEXT_PROMPT if text_mode else PROMPT,
             "images": [image_b64],
             "stream": False,
             "options": {"temperature": 0},
@@ -134,9 +152,9 @@ class Handler(BaseHTTPRequestHandler):
         raw_text = result.get("response", "")
         print(f"[convert] Ollama-Antwort: {raw_text.strip()!r}")
 
-        latex = strip_fences(raw_text)
+        latex = strip_text_fences(raw_text) if text_mode else strip_fences(raw_text)
         if not latex:
-            self._send_json(500, {"error": "Das Modell hat keine LaTeX-Ausgabe geliefert."})
+            self._send_json(500, {"error": "Kein Text erkannt." if text_mode else "Das Modell hat keine LaTeX-Ausgabe geliefert."})
             return
         self._send_json(200, {"latex": latex})
 

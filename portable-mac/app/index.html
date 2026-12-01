@@ -93,9 +93,12 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
       </div>
       <canvas id="pad" width="800" height="400"></canvas>
       <div class="row">
+        <button id="undo" title="Rückgängig (Cmd/Strg+Z)">↶ Rückgängig</button>
+        <button id="redo" title="Wiederholen (Cmd/Strg+Umschalt+Z)">↷ Wiederholen</button>
         <button id="clear">Löschen</button>
         <label class="filebtn" for="file">Bild hochladen…</label>
         <input type="file" id="file" accept="image/*">
+        <button id="convertText">Text erkennen</button>
         <button id="convert" class="primary">In LaTeX umwandeln</button>
       </div>
       <div class="row">
@@ -142,7 +145,7 @@ function pos(e) {
   const p = e.touches ? e.touches[0] : e;
   return { x: (p.clientX - r.left) * sx, y: (p.clientY - r.top) * sy };
 }
-function start(e) { e.preventDefault(); drawing = true; last = pos(e); dirty = true; }
+function start(e) { e.preventDefault(); pushUndo(); drawing = true; last = pos(e); dirty = true; }
 function move(e) {
   if (!drawing) return;
   e.preventDefault();
@@ -162,6 +165,58 @@ canvas.addEventListener('touchstart', start, { passive: false });
 canvas.addEventListener('touchmove', move, { passive: false });
 canvas.addEventListener('touchend', end);
 
+/* ---------- Rückgängig / Wiederholen (nur Zeichenfläche) ---------- */
+// Vor jeder Änderung an der Leinwand (Strich, Hochladen, Löschen) wird ein
+// Schnappschuss gemerkt. Betrifft nur die Zeichnung, nicht gespeicherte Seiten.
+const UNDO_LIMIT = 30;
+const undoStack = [];
+const redoStack = [];
+const undoBtn = document.getElementById('undo');
+const redoBtn = document.getElementById('redo');
+
+function canvasSnapshot() {
+  return { data: ctx.getImageData(0, 0, canvas.width, canvas.height), dirty };
+}
+function restoreSnapshot(snap) {
+  ctx.putImageData(snap.data, 0, 0);
+  dirty = snap.dirty;
+  scheduleAutoSave();
+}
+function updateUndoButtons() {
+  undoBtn.disabled = undoStack.length === 0;
+  redoBtn.disabled = redoStack.length === 0;
+}
+function pushUndo() {
+  undoStack.push(canvasSnapshot());
+  if (undoStack.length > UNDO_LIMIT) undoStack.shift();
+  redoStack.length = 0;
+  updateUndoButtons();
+}
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(canvasSnapshot());
+  restoreSnapshot(undoStack.pop());
+  updateUndoButtons();
+}
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(canvasSnapshot());
+  restoreSnapshot(redoStack.pop());
+  updateUndoButtons();
+}
+undoBtn.onclick = undo;
+redoBtn.onclick = redo;
+// Cmd/Strg+Z bzw. Cmd/Strg+Umschalt+Z (oder Strg+Y) - nicht, während man tippt.
+window.addEventListener('keydown', (e) => {
+  const t = e.target;
+  if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.tagName === 'SELECT')) return;
+  if (!(e.metaKey || e.ctrlKey)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo(); }
+});
+updateUndoButtons();
+
 // Falls die aktuelle Seite schon ein fertiges Ergebnis hat, zählt das
 // Leeren der Leinwand bzw. ein neues Hochladen als "neue Seite beginnen" -
 // das bisherige Ergebnis rutscht nach unten ins Dokument, statt überschrieben
@@ -174,6 +229,7 @@ function startFreshPageIfNeeded() {
 }
 
 document.getElementById('clear').onclick = () => {
+  pushUndo();
   startFreshPageIfNeeded();
   resetCanvas();
   dirty = false;
@@ -187,6 +243,7 @@ document.getElementById('file').onchange = (e) => {
   reader.onload = (ev) => {
     const img = new Image();
     img.onload = () => {
+      pushUndo();
       startFreshPageIfNeeded();
       resetCanvas();
       const scale = Math.min(canvas.width / img.width, canvas.height / img.height);
@@ -233,23 +290,39 @@ async function loadModels() {
 engineSel.onchange = populateModelSelect;
 loadModels();
 
-document.getElementById('convert').onclick = async () => {
+
+// Reine Texterkennung: Ergebnis als \text{...} speichern, damit es in Vorschau
+// und Export als normaler Text erscheint (LaTeX-Sonderzeichen werden maskiert).
+function plainTextToLatex(t) {
+  const esc = t.replace(/\s*\n\s*/g, ' ').trim()
+    .replace(/\\/g, '\\textbackslash ')
+    .replace(/([{}%&#_$])/g, '\\$1')
+    .replace(/\^/g, '\\^{}')
+    .replace(/~/g, '\\~{}');
+  return '$\\text{' + esc + '}$';
+}
+
+const convertTextBtn = document.getElementById('convertText');
+
+// mode 'latex': Formel -> LaTeX; mode 'text': nur Texterkennung, kein LaTeX.
+async function runRecognition(mode) {
   const dataUrl = canvas.toDataURL('image/png');
   const engine = engineSel.value;
   const model = modelSel.value;
   convertBtn.disabled = true;
+  convertTextBtn.disabled = true;
   statusEl.className = 'status';
-  statusEl.textContent = (engine === 'claude' ? 'Claude' : 'Lokales Modell') + ' liest die Handschrift … (kann 10–30s dauern)';
+  statusEl.textContent = (engine === 'claude' ? 'Claude' : 'Lokales Modell') + ' liest ' + (mode === 'text' ? 'den Text' : 'die Handschrift') + ' … (kann 10–30s dauern)';
   try {
     const res = await fetch('/convert', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image: dataUrl, engine, model })
+      body: JSON.stringify({ image: dataUrl, engine, model, mode })
     });
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
     promoteIfActiveAlreadyHasResult();
-    setActiveLatex('$' + data.latex + '$');
+    setActiveLatex(mode === 'text' ? plainTextToLatex(data.latex) : ('$' + data.latex + '$'));
     // Umwandeln speichert wie "Speichern & neue Seite": das Ergebnis ist ab
     // jetzt eine fertige Seite im Dokument. Die Zeichnung bleibt zur Kontrolle
     // auf der Leinwand stehen, gehört aber nicht mehr zur neuen (leeren)
@@ -263,8 +336,11 @@ document.getElementById('convert').onclick = async () => {
     statusEl.textContent = 'Fehler: ' + err.message;
   } finally {
     convertBtn.disabled = false;
+    convertTextBtn.disabled = false;
   }
-};
+}
+convertBtn.onclick = () => runRecognition('latex');
+convertTextBtn.onclick = () => runRecognition('text');
 
 /* ---------- Dokument: fortlaufende Seiten (kein separater Verlauf) ---------- */
 const STORAGE_KEY = 'htl_state_v3';
