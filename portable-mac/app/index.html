@@ -47,11 +47,15 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
   textarea.latexBox {
     width: 100%; background: #0f1115; color: #e6e6e6; border: none; border-radius: 8px; padding: 10px;
     font-size: 13px; font-family: ui-monospace, "SF Mono", Consolas, monospace; min-height: 56px;
-    resize: vertical;
+    resize: vertical; display: none; margin-bottom: 8px;
   }
+  /* LaTeX-Quelltext ist standardmäßig ausgeblendet; pro Seite per "LaTeX"-Knopf einblendbar. */
+  .docBlock.showSource textarea.latexBox { display: block; }
+  .docBlockBtns { display: flex; gap: 6px; }
+  .previewMath:empty::before { content: "Leer - klicken zum Tippen"; color: var(--muted); font-size: 14px; }
   .preview {
     background: #fafafa; border: 1px solid var(--border); border-radius: 8px;
-    padding: 12px; min-height: 40px; font-size: 16px; margin-top: 8px;
+    padding: 12px; min-height: 40px; font-size: 16px;
     position: relative; cursor: text;
   }
   .preview:hover { border-color: var(--accent); }
@@ -393,7 +397,10 @@ function appendBlockDOM(block, index) {
   root.innerHTML =
     '<div class="docBlockHead">' +
       '<span class="docBlockLabel">Seite ' + (index + 1) + '</span>' +
-      '<button class="ghost small docCopy">Kopieren</button>' +
+      '<div class="docBlockBtns">' +
+        '<button class="ghost small docSrc" title="LaTeX-Quelltext ein-/ausblenden">LaTeX</button>' +
+        '<button class="ghost small docCopy">Kopieren</button>' +
+      '</div>' +
     '</div>' +
     '<textarea class="latexBox" placeholder="Hier erscheint das Ergebnis - oder tippe direkt (z. B. um einen Tippfehler zu korrigieren)."></textarea>' +
     '<div class="preview">' +
@@ -405,6 +412,7 @@ function appendBlockDOM(block, index) {
   const mathEl = root.querySelector('.previewMath');
   const editEl = root.querySelector('.previewEdit');
   const copyBtn = root.querySelector('.docCopy');
+  root.querySelector('.docSrc').addEventListener('click', () => root.classList.toggle('showSource'));
 
   function commitLatex(text) {
     block.latex = text;
@@ -424,7 +432,8 @@ function appendBlockDOM(block, index) {
   // Erkennungsfehler zu korrigieren (ohne ins Feld darüber wechseln zu müssen).
   // Bei reinem Text (\text{...}) wird nur der geschriebene Text gezeigt,
   // nicht die LaTeX-Syntax drumherum.
-  mathEl.addEventListener('click', () => {
+  previewEl.addEventListener('click', () => {
+    if (editEl.style.display === 'block') return;
     editEl.value = toPlainIfTextOnly(block.latex);
     mathEl.style.display = 'none';
     editEl.style.display = 'block';
