@@ -54,6 +54,22 @@ PROMPT = (
 )
 
 
+TEXT_PROMPT = (
+    "You are an OCR system for handwritten text on a plain white background. "
+    "The text is most likely German. Transcribe exactly what is written, as plain text. "
+    "Do NOT convert anything to LaTeX or math notation - keep numbers and symbols as the "
+    "plain characters that were written. "
+    "Output ONLY the transcribed text: no markdown, no code fences, no quotes, no explanation."
+)
+
+
+def strip_text_fences(text: str) -> str:
+    text = text.strip()
+    text = re.sub(r"^```[a-z]*\s*", "", text)
+    text = re.sub(r"\s*```$", "", text)
+    return text.strip()
+
+
 def strip_fences(text: str) -> str:
     text = text.strip()
     text = re.sub(r"^```(?:latex|tex)?\s*", "", text)
@@ -140,27 +156,29 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         engine = data.get("engine", "ollama")
+        # mode "text": reine Texterkennung (kein LaTeX), sonst Formel -> LaTeX
+        text_mode = data.get("mode") == "text"
         model = data.get("model") or (DEFAULT_OLLAMA_MODEL if engine == "ollama" else DEFAULT_CLAUDE_MODEL)
 
-        print(f"[convert] Bild empfangen, Engine={engine}, Modell={model} …")
+        print(f"[convert] Bild empfangen, Engine={engine}, Modell={model}, Modus={'text' if text_mode else 'latex'} …")
 
         if engine == "claude":
-            latex, error = self._convert_via_claude(image_bytes, model)
+            latex, error = self._convert_via_claude(image_bytes, model, text_mode)
         else:
-            latex, error = self._convert_via_ollama(image_b64, model)
+            latex, error = self._convert_via_ollama(image_b64, model, text_mode)
 
         if error:
             self._send_json(error[0], {"error": error[1]})
             return
         if not latex:
-            self._send_json(500, {"error": "Keine LaTeX-Ausgabe erhalten."})
+            self._send_json(500, {"error": "Kein Text erkannt." if text_mode else "Keine LaTeX-Ausgabe erhalten."})
             return
         self._send_json(200, {"latex": latex})
 
-    def _convert_via_ollama(self, image_b64, model):
+    def _convert_via_ollama(self, image_b64, model, text_mode=False):
         req_body = json.dumps({
             "model": model,
-            "prompt": PROMPT,
+            "prompt": TEXT_PROMPT if text_mode else PROMPT,
             "images": [image_b64],
             "stream": False,
             "options": {"temperature": 0},
@@ -191,13 +209,13 @@ class Handler(BaseHTTPRequestHandler):
 
         raw_text = result.get("response", "")
         print(f"[convert] Ollama-Antwort: {raw_text.strip()!r}")
-        return strip_fences(raw_text), None
+        return (strip_text_fences(raw_text) if text_mode else strip_fences(raw_text)), None
 
-    def _convert_via_claude(self, image_bytes, model):
+    def _convert_via_claude(self, image_bytes, model, text_mode=False):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir)
             (tmp_path / "input.png").write_bytes(image_bytes)
-            prompt = "Read the image at ./input.png. " + PROMPT
+            prompt = "Read the image at ./input.png. " + (TEXT_PROMPT if text_mode else PROMPT)
             try:
                 result = subprocess.run(
                     [
@@ -233,7 +251,7 @@ class Handler(BaseHTTPRequestHandler):
             err = (result.stderr or result.stdout or "unbekannter Fehler").strip()
             return None, (500, f"claude CLI Fehler: {err}")
 
-        return strip_fences(result.stdout), None
+        return (strip_text_fences(result.stdout) if text_mode else strip_fences(result.stdout)), None
 
 
 if __name__ == "__main__":

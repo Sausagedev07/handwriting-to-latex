@@ -41,7 +41,7 @@ Ollama (local engine) must be running separately with a vision model pulled (def
 **`server.py` (any copy): three routes, no framework.**
 - `GET /` — serves the sibling `index.html`.
 - `GET /models` — lists installed Ollama models (queries `http://127.0.0.1:11434/api/tags`) plus the fixed Claude model list; absent in `nur-lokal` (no model switch there).
-- `POST /convert` — receives `{image, engine, model}` (base64 PNG), dispatches to `_convert_via_ollama` or `_convert_via_claude`, returns `{latex}` or `{error}`. `nur-lokal/server.py` only has the Ollama path, with the model baked into `FIXED_MODEL` instead of taken from the request.
+- `POST /convert` — receives `{image, engine, model, mode}` (base64 PNG; `mode: "text"` switches to the plain-text OCR prompt `TEXT_PROMPT` for the "Text erkennen" button, anything else uses the LaTeX `PROMPT`), dispatches to `_convert_via_ollama` or `_convert_via_claude`, returns `{latex}` or `{error}`. `nur-lokal/server.py` only has the Ollama path, with the model baked into `FIXED_MODEL` instead of taken from the request.
 
 In `_convert_via_ollama`, `urllib.error.HTTPError` is caught *before* `URLError` (it's a subclass) and its body surfaced as the error message — Ollama itself returning a 500 (e.g. a model that fails to load) looks completely different from Ollama not running at all, and conflating the two (as an earlier version did) produces a misleading "Ollama isn't running" message when Ollama is up but erroring.
 
