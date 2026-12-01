@@ -97,6 +97,7 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
         <div class="row" style="margin-top:0">
           <button id="exportPdf" class="ghost small">Als PDF</button>
           <button id="exportWord" class="ghost small">Als Word</button>
+          <button id="clearAll" class="ghost small">Verlauf löschen</button>
         </div>
       </div>
       <div class="docList" id="docList"></div>
@@ -392,6 +393,24 @@ function promoteIfActiveAlreadyHasResult() {
     startNewPage(true);
   }
 }
+
+// Löscht das gesamte Dokument (alle gespeicherten Seiten) und die
+// Zeichenfläche - mit Sicherheitsabfrage, da nicht rückgängig zu machen.
+document.getElementById('clearAll').onclick = () => {
+  if (!blocks.some((b) => b.latex.trim() !== '') && !dirty) return;
+  if (!confirm('Gesamten Verlauf löschen? Alle gespeicherten Seiten gehen verloren.')) return;
+  clearTimeout(autoSaveTimer);
+  blocks = [{ id: newBlockId(), latex: '' }];
+  blockEls.clear();
+  docListEl.innerHTML = '';
+  appendBlockDOM(blocks[0], 0);
+  resetCanvas();
+  dirty = false;
+  persistState();
+  statusEl.className = 'status';
+  statusEl.textContent = 'Verlauf gelöscht.';
+  if (autoSaveEl) autoSaveEl.textContent = '';
+};
 
 document.getElementById('saveNew').onclick = () => {
   if (!hasActiveContent()) {
