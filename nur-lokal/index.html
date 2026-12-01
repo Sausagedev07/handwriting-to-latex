@@ -202,6 +202,7 @@ document.getElementById('convert').onclick = async () => {
     });
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
+    promoteIfActiveAlreadyHasResult();
     setActiveLatex('$' + data.latex + '$');
     scheduleAutoSave();
     statusEl.textContent = 'Fertig.';
@@ -353,19 +354,36 @@ function scheduleAutoSave() {
 
 // Schließt die aktuelle Seite ab (behält kein Bild mehr - nicht mehr
 // handschriftlich editierbar) und hängt eine neue, leere Seite ans Dokument.
-function startNewPage() {
+// Mit keepCanvas=true bleibt die Zeichenfläche unverändert (für den Fall,
+// dass die aktuelle Zeichnung zur NEUEN Seite gehört, siehe
+// promoteIfActiveAlreadyHasResult).
+function startNewPage(keepCanvas) {
   clearTimeout(autoSaveTimer);
   delete activeBlock().image;
   const block = { id: newBlockId(), latex: '' };
   blocks.push(block);
   appendBlockDOM(block, blocks.length - 1);
-  resetCanvas();
-  dirty = false;
+  if (!keepCanvas) {
+    resetCanvas();
+    dirty = false;
+  }
   statusEl.className = 'status';
   statusEl.textContent = '';
   if (autoSaveEl) autoSaveEl.textContent = '';
   persistState();
   docListEl.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+// Wird vor jedem neuen Umwandeln aufgerufen: hatte die bisherige aktive Seite
+// schon ein Ergebnis, gehört die gerade umgewandelte Zeichnung zu einer NEUEN
+// Seite - die alte bleibt mit ihrem Ergebnis erhalten, statt überschrieben zu
+// werden. Die Zeichenfläche bleibt dabei unverändert, da ihr Inhalt zur
+// neuen Seite gehört.
+function promoteIfActiveAlreadyHasResult() {
+  const active = activeBlock();
+  if (active && active.latex.trim() !== '') {
+    startNewPage(true);
+  }
 }
 
 document.getElementById('saveNew').onclick = () => {
