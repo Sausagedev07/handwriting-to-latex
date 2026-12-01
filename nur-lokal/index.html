@@ -64,7 +64,7 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
   .status { font-size: 13px; color: var(--muted); min-height: 18px; margin-top: 8px; }
   .status.err { color: #c0392b; }
 
-  .docList { display: flex; flex-direction: column; margin-top: 12px; }
+  .docList { display: flex; flex-direction: column; margin-top: 12px; max-height: calc(100vh - 140px); overflow-y: auto; }
   .docBlock { padding: 14px 0; border-top: 1px solid var(--border); }
   .docBlock:first-child { border-top: none; padding-top: 0; }
   .docBlockHead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
@@ -224,6 +224,19 @@ document.getElementById('convert').onclick = async () => {
 /* ---------- Dokument: fortlaufende Seiten (kein separater Verlauf) ---------- */
 const STORAGE_KEY = 'htl_state_v3';
 const docListEl = document.getElementById('docList');
+
+// Das Dokument ist chronologisch (älteste Seite oben, neueste unten) und
+// scrollt automatisch ans Ende, solange man unten ist. Scrollt man selbst
+// nach oben, bleibt die Position stehen, bis man wieder ganz unten ist.
+let docStickToBottom = true;
+docListEl.addEventListener('scroll', () => {
+  docStickToBottom = docListEl.scrollHeight - docListEl.scrollTop - docListEl.clientHeight < 40;
+});
+function scrollDocToEndIfSticky() {
+  if (docStickToBottom) docListEl.scrollTop = docListEl.scrollHeight;
+}
+// Fängt neue Seiten, Ergebnisse und das (asynchrone) MathJax-Rendering ab.
+new MutationObserver(scrollDocToEndIfSticky).observe(docListEl, { childList: true, subtree: true, characterData: true });
 let blocks = [];               // [{ id, latex, image? }] - nur der letzte Block hat ggf. ein image
 const blockEls = new Map();    // id -> { textarea, preview, root }
 let autoSaveTimer = null;
@@ -315,8 +328,7 @@ function appendBlockDOM(block, index) {
     copyBtn.textContent = 'Kopiert!';
     setTimeout(() => (copyBtn.textContent = old), 1200);
   });
-  // Neueste Seite steht immer oben im Dokument (Export bleibt Seite 1..N).
-  docListEl.insertBefore(root, docListEl.firstChild);
+  docListEl.appendChild(root);
   blockEls.set(block.id, { textarea, preview: previewEl, mathEl, editEl, root });
   renderBlockPreview(block, mathEl);
 }
@@ -379,7 +391,6 @@ function startNewPage(keepCanvas) {
   statusEl.textContent = '';
   if (autoSaveEl) autoSaveEl.textContent = '';
   persistState();
-  docListEl.firstElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 // Wird vor jedem neuen Umwandeln aufgerufen: hatte die bisherige aktive Seite
