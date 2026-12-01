@@ -359,7 +359,8 @@ function appendBlockDOM(block, index) {
     copyBtn.textContent = 'Kopiert!';
     setTimeout(() => (copyBtn.textContent = old), 1200);
   });
-  docListEl.appendChild(root);
+  // Neueste Seite steht immer oben im Dokument (Export bleibt Seite 1..N).
+  docListEl.insertBefore(root, docListEl.firstChild);
   blockEls.set(block.id, { textarea, preview: previewEl, mathEl, editEl, root });
   renderBlockPreview(block, mathEl);
 }
@@ -429,7 +430,7 @@ function startNewPage(keepCanvas) {
   statusEl.textContent = '';
   if (autoSaveEl) autoSaveEl.textContent = '';
   persistState();
-  docListEl.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  docListEl.firstElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 // Wird vor jedem neuen Umwandeln aufgerufen: hatte die bisherige aktive Seite
