@@ -32,7 +32,9 @@ There's no linter or test suite; the closest thing to a sanity check after editi
 python3 -c "import py_compile; py_compile.compile('server.py', doraise=True)"
 ```
 
-Ollama (local engine) must be running separately (`ollama serve`, or `brew services start ollama` on macOS) with a vision model pulled (default `qwen2.5vl:7b`). The Claude engine shells out to the `claude` CLI and needs no separate server.
+Ollama (local engine) must be running separately with a vision model pulled (default `qwen2.5vl:7b`). The Claude engine shells out to the `claude` CLI and needs no separate server.
+
+**On macOS, install Ollama from [ollama.com](https://ollama.com/download/mac), not `brew install ollama`.** The Homebrew bottle has been observed to fail loading `qwen2.5vl` entirely (`error loading model: unknown model architecture: 'qwen25vl'`, `Failed to load mmproj model`) — it appears to be built without mmproj/CLIP (vision) support, while the official build works fine. Re-pulling the model does not fix it (same blob either way); reinstalling via the official package does. The portable-mac variant downloads its Ollama binary straight from `ollama/ollama`'s GitHub releases rather than Homebrew, so it's presumably unaffected, but this hasn't been directly confirmed with a real model pull.
 
 ## Architecture
 
@@ -40,6 +42,8 @@ Ollama (local engine) must be running separately (`ollama serve`, or `brew servi
 - `GET /` — serves the sibling `index.html`.
 - `GET /models` — lists installed Ollama models (queries `http://127.0.0.1:11434/api/tags`) plus the fixed Claude model list; absent in `nur-lokal` (no model switch there).
 - `POST /convert` — receives `{image, engine, model}` (base64 PNG), dispatches to `_convert_via_ollama` or `_convert_via_claude`, returns `{latex}` or `{error}`. `nur-lokal/server.py` only has the Ollama path, with the model baked into `FIXED_MODEL` instead of taken from the request.
+
+In `_convert_via_ollama`, `urllib.error.HTTPError` is caught *before* `URLError` (it's a subclass) and its body surfaced as the error message — Ollama itself returning a 500 (e.g. a model that fails to load) looks completely different from Ollama not running at all, and conflating the two (as an earlier version did) produces a misleading "Ollama isn't running" message when Ollama is up but erroring.
 
 **Claude-engine subprocess gotchas** (in `_convert_via_claude`): the call runs `claude -p ... --model <model> --allowedTools Read --permission-mode bypassPermissions --allow-dangerously-skip-permissions --permission-prompts none --safe-mode`, with `stdin=subprocess.DEVNULL` and a sanitized `env` (`claude_subprocess_env()` strips `ANTHROPIC_DEFAULT_*_MODEL`). These exist because: without `--permission-prompts none`/`--allow-dangerously-skip-permissions` the call hangs waiting for a permission answer nothing will ever give it in a non-interactive subprocess; without the env stripping, a global `~/.claude/settings.json` `env` override (if one maps model aliases to a different/broken value) gets inherited and the call fails with `unrecognized_model`; `--safe-mode` skips the user's own hooks/plugins, which otherwise add tens of seconds per call. Don't remove these flags without understanding why each is there.
 

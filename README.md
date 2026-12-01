@@ -47,10 +47,16 @@ Es gibt zwei unabhängige Varianten in diesem Repo:
 
 ## Installation — macOS
 
+> **Wichtig:** Ollama von [ollama.com](https://ollama.com/download/mac) installieren,
+> **nicht** über `brew install ollama`. Der Homebrew-Build hat in der Praxis bei
+> Vision-Modellen wie `qwen2.5vl` gefehlt (`error loading model: unknown model
+> architecture` — der mitgelieferte `llama-server` wird dort offenbar ohne
+> mmproj/CLIP-Unterstützung gebaut). Das offizielle Paket von ollama.com
+> funktioniert zuverlässig.
+
 ```bash
-# Ollama installieren (für die lokale Engine)
-brew install ollama
-brew services start ollama
+# Ollama von https://ollama.com/download/mac installieren (Ollama.app nach
+# /Applications ziehen, einmal starten), dann:
 ollama pull qwen2.5vl:7b
 
 # Repo klonen

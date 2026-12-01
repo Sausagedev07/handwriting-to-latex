@@ -174,6 +174,14 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with urllib.request.urlopen(req, timeout=120) as resp:
                 result = json.loads(resp.read())
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", "replace")
+            print(f"[convert] Ollama-Fehler {exc.code}: {body}")
+            try:
+                detail = json.loads(body).get("error", body)
+            except Exception:
+                detail = body
+            return None, (502, f"Ollama meldet einen Fehler: {detail}")
         except urllib.error.URLError as exc:
             print(f"[convert] Ollama nicht erreichbar: {exc}")
             return None, (502, "Ollama läuft nicht auf Port 11434. Starte es mit: brew services start ollama")

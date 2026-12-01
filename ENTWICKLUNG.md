@@ -155,6 +155,35 @@ Enter bzw. Fokusverlust übernimmt den Text zurück in den Block und das
 Quelltext-Feld und rendert neu. In allen vier App-Kopien (Haupt, Windows- und
 macOS-portable, `nur-lokal`) übernommen.
 
+## 15. CLAUDE.md / Entwicklungsdoku; echter Ollama-Bug behoben
+
+Projekt als Claude-Code-Projekt eingerichtet (`CLAUDE.md`) und diese Datei
+angelegt. Kurz danach, beim Kopieren der lokal bereits installierten
+Ollama-Instanz in `portable-mac/`, kam zusätzlich ein konkreter Fehler beim
+echten Testen zutage: die Umwandlung schlug mit "Ollama läuft nicht auf Port
+11434" fehl, obwohl Ollama lief. Eingrenzung ergab zwei Ursachen:
+
+1. **Irreführende Fehlermeldung in `server.py`:** `urllib.error.HTTPError`
+   ist eine Unterklasse von `URLError` und wurde deshalb fälschlich als
+   "Ollama nicht erreichbar" behandelt, obwohl Ollama lief, aber selbst einen
+   Fehler zurückgab. Fix: `HTTPError` wird jetzt zuerst abgefangen und die
+   tatsächliche Ollama-Fehlermeldung durchgereicht (in allen vier
+   `server.py`-Kopien).
+2. **Echter Bug, nicht im eigenen Code:** Die per `brew install ollama`
+   installierte Version konnte `qwen2.5vl` grundsätzlich nicht laden
+   (`error loading model: unknown model architecture: 'qwen25vl'`,
+   `Failed to load mmproj model`) — auch nach Neu-Pull des Modells (gleicher
+   Blob-Hash wie vorher, also kein Download-/Korruptionsproblem) und mit
+   `OLLAMA_NEW_ENGINE=1`. Der Homebrew-Bottle fehlt offenbar die
+   mmproj/CLIP-Unterstützung für Vision-Modelle, die der Build von
+   ollama.com mitbringt. Lösung: Homebrew-Ollama deinstalliert, stattdessen
+   das offizielle `Ollama.app` von ollama.com installiert (Modelle unter
+   `~/.ollama` blieben dabei erhalten) — danach lief die Umwandlung
+   fehlerfrei. README auf diesen Hinweis aktualisiert
+   (`brew install ollama` wird für macOS nicht mehr empfohlen). Die
+   portable-mac-Variante war davon vermutlich nicht betroffen, da sie das
+   offizielle Release-Archiv direkt von GitHub lädt statt über Homebrew.
+
 ## Offen gebliebene Abzweigung: Design-Canvas
 
 Es gab einen kurzen Versuch, parallel ein visuelles Redesign der Oberfläche
