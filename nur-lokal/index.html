@@ -204,8 +204,14 @@ document.getElementById('convert').onclick = async () => {
     if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
     promoteIfActiveAlreadyHasResult();
     setActiveLatex('$' + data.latex + '$');
+    // Umwandeln speichert wie "Speichern & neue Seite": das Ergebnis ist ab
+    // jetzt eine fertige Seite im Dokument. Die Zeichnung bleibt zur Kontrolle
+    // auf der Leinwand stehen, gehört aber nicht mehr zur neuen (leeren)
+    // Seite - "Löschen" leert danach nur noch die Leinwand.
+    startNewPage(true);
+    dirty = false;
     scheduleAutoSave();
-    statusEl.textContent = 'Fertig.';
+    statusEl.textContent = 'Fertig - als Seite ' + (blocks.length - 1) + ' gespeichert.';
   } catch (err) {
     statusEl.className = 'status err';
     statusEl.textContent = 'Fehler: ' + err.message;
@@ -427,7 +433,7 @@ document.getElementById('exportPdf').onclick = () => {
     statusEl.textContent = 'Dokument ist leer - nichts zu exportieren.';
     return;
   }
-  const sections = blocks.map((b, i) =>
+  const sections = blocks.filter((b) => b.latex.trim() !== '').map((b, i) =>
     '<div class="export-page"><h2>Seite ' + (i + 1) + '</h2><div class="m">$$' + escapeHtml(b.latex.replace(/^\$+|\$+$/g, '')) + '$$</div></div>'
   ).join('\n');
   const win = window.open('', '_blank');
@@ -456,7 +462,7 @@ document.getElementById('exportWord').onclick = () => {
     statusEl.textContent = 'Dokument ist leer - nichts zu exportieren.';
     return;
   }
-  const sections = blocks.map((b, i) =>
+  const sections = blocks.filter((b) => b.latex.trim() !== '').map((b, i) =>
     '<div><h2>Seite ' + (i + 1) + '</h2><pre style="white-space:pre-wrap;background:#f3f3f3;padding:10px;border-radius:6px">' + escapeHtml(b.latex) + '</pre></div>'
   ).join('\n');
   const html =
