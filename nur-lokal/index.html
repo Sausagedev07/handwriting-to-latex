@@ -39,6 +39,11 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
   }
   button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
   button.ghost { background: transparent; }
+  .toolRow { gap: 6px; }
+  .toolRow > * { white-space: nowrap; line-height: 1.2; }
+  .toolRow > button, .toolRow > label.filebtn { padding: 8px 9px; font-size: 13.5px; }
+  .toolRow > button.icon { padding: 7px 10px; font-size: 17px; line-height: 1; }
+  #saveNew { margin-left: auto; }
   button.small { padding: 4px 10px; font-size: 12.5px; }
   button:disabled { opacity: .5; cursor: not-allowed; }
   input[type=file] { display: none; }
@@ -115,17 +120,17 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
   <div class="layout">
     <div class="panel col-input">
       <canvas id="pad" width="800" height="400"></canvas>
-      <div class="row">
-        <button id="undo" title="Rückgängig (Cmd/Strg+Z)">↶ Rückgängig</button>
-        <button id="redo" title="Wiederholen (Cmd/Strg+Umschalt+Z)">↷ Wiederholen</button>
+      <div class="row toolRow">
+        <button id="undo" class="icon" title="Rückgängig (Cmd/Strg+Z)" aria-label="Rückgängig">↶</button>
+        <button id="redo" class="icon" title="Wiederholen (Cmd/Strg+Umschalt+Z)" aria-label="Wiederholen">↷</button>
         <button id="clear">Löschen</button>
-        <label class="filebtn" for="file">Bild hochladen…</label>
+        <label class="filebtn" for="file" title="Bild hochladen">Bild…</label>
         <input type="file" id="file" accept="image/*">
+        <button id="saveNew">Speichern &amp; neue Seite</button>
         <button id="convert" class="primary" title="Text bleibt Text, Formeln werden zu LaTeX">Umwandeln</button>
       </div>
       <div class="row">
         <span class="status" id="autoSaveStatus" style="margin-top:0"></span>
-        <button id="saveNew" style="margin-left:auto">Speichern &amp; neue Seite</button>
       </div>
       <div class="status" id="status"></div>
     </div>
