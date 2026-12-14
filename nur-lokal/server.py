@@ -82,6 +82,43 @@ TEXT_PROMPT = (
 )
 
 
+# Standard für den Knopf "Umwandeln": gemischte Notizen. Text bleibt Text,
+# Mathematik kommt als LaTeX in $...$ bzw. $$...$$ - die Seite rendert beides.
+MIXED_PROMPT = (
+    "You are an OCR system for handwritten notes on a plain white background. "
+    "The notes may mix ordinary text (most likely German) and mathematics. "
+    "Transcribe everything that is written, top to bottom, keeping each line as its own line. "
+    "Write words and sentences as plain text, exactly as written (labels like 'Nr 1' or "
+    "'Aufgabe 2' are text, not math). "
+    "Write every mathematical expression (fractions, equations, terms, variables, exponents, "
+    "roots, calculations) as LaTeX wrapped in dollar signs. A line that contains only a formula "
+    "is wrapped in $$...$$, e.g. $$\\frac{4}{12}$$; a formula inside a sentence uses $...$. "
+    "A horizontal bar with something above and below it is a fraction (\\frac). "
+    "Prefer common Latin letters like x, y, z over visually similar Greek letters. "
+    "Output ONLY the transcription: no markdown, no code fences, no quotes, no explanation."
+)
+
+
+def strip_mixed(text: str) -> str:
+    text = strip_text_fences(text)
+    # \[ \] und \( \) in die $-Schreibweise umwandeln, die die Seite rendert.
+    text = re.sub(r"\\\[\s*(.*?)\s*\\\]", lambda m: "$$" + m.group(1) + "$$", text, flags=re.S)
+    text = re.sub(r"\\\(\s*(.*?)\s*\\\)", lambda m: "$" + m.group(1) + "$", text, flags=re.S)
+    return text.strip()
+
+
+def prompt_for(mode):
+    return {"text": TEXT_PROMPT, "auto": MIXED_PROMPT}.get(mode, PROMPT)
+
+
+def clean_output(mode, raw):
+    if mode == "text":
+        return strip_text_fences(raw)
+    if mode == "auto":
+        return strip_mixed(raw)
+    return strip_fences(raw)
+
+
 def strip_text_fences(text: str) -> str:
     text = text.strip()
     text = re.sub(r"^```[a-z]*\s*", "", text)
@@ -170,13 +207,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "Ungültiges Bild."})
             return
 
-        # mode "text": reine Texterkennung (kein LaTeX), sonst Formel -> LaTeX
-        text_mode = data.get("mode") == "text"
-        print(f"[convert] Bild empfangen, Modell={FIXED_MODEL}, Modus={'text' if text_mode else 'latex'} …")
+        # mode "auto" (Knopf "Umwandeln"): Text und Formeln gemischt;
+        # "text": reine Texterkennung; "latex": nur eine Formel (ältere Aufträge)
+        mode = data.get("mode") or "latex"
+        print(f"[convert] Bild empfangen, Modell={FIXED_MODEL}, Modus={mode} …")
 
         req_body = json.dumps({
             "model": FIXED_MODEL,
-            "prompt": TEXT_PROMPT if text_mode else PROMPT,
+            "prompt": prompt_for(mode),
             "images": [image_b64],
             "stream": False,
             "options": {"temperature": 0},
@@ -211,9 +249,9 @@ class Handler(BaseHTTPRequestHandler):
         raw_text = result.get("response", "")
         print(f"[convert] Ollama-Antwort: {raw_text.strip()!r}")
 
-        latex = strip_text_fences(raw_text) if text_mode else strip_fences(raw_text)
+        latex = clean_output(mode, raw_text)
         if not latex:
-            self._send_json(500, {"error": "Kein Text erkannt." if text_mode else "Das Modell hat keine LaTeX-Ausgabe geliefert."})
+            self._send_json(500, {"error": "Kein Text erkannt." if mode != "latex" else "Das Modell hat keine LaTeX-Ausgabe geliefert."})
             return
         self._send_json(200, {"latex": latex})
 
