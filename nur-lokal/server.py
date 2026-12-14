@@ -6,13 +6,36 @@ Modells über die Oberfläche. Zum Ändern muss diese Datei bearbeitet werden.
 """
 import base64
 import json
+import os
 import re
+import threading
 import urllib.request
 import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+
+# Das Dokument (alle Seiten) wird zusätzlich zum localStorage des Browsers hier
+# auf der Festplatte gespeichert. So bleibt es erhalten, egal über welche
+# Adresse/Port oder welches Gerät man die App öffnet, bis man es selbst löscht.
+STATE_FILE = HERE / "dokument.json"
+_state_lock = threading.Lock()
+
+
+def read_state():
+    with _state_lock:
+        try:
+            return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            return None
+
+
+def write_state(state):
+    tmp = STATE_FILE.with_suffix(".json.tmp")
+    with _state_lock:
+        tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, STATE_FILE)
 PORT = 8765
 
 OLLAMA_GENERATE_URL = "http://127.0.0.1:11434/api/generate"
@@ -75,6 +98,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == "/state":
+            self._send_json(200, read_state() or {"blocks": None})
+            return
         if self.path == "/":
             html = (HERE / "index.html").read_bytes()
             self.send_response(200)
@@ -87,6 +113,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
+        if self.path == "/state":
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                state = json.loads(self.rfile.read(length).decode("utf-8"))
+                if not isinstance(state, dict) or not isinstance(state.get("blocks"), list):
+                    raise ValueError("blocks fehlt")
+                write_state(state)
+                self._send_json(200, {"ok": True})
+            except Exception as exc:
+                print(f"[state] Speichern fehlgeschlagen: {exc!r}")
+                self._send_json(400, {"error": str(exc)})
+            return
         if self.path != "/convert":
             self.send_response(404)
             self.end_headers()
