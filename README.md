@@ -12,18 +12,30 @@ Es gibt zwei unabhängige Varianten in diesem Repo:
    - **[Claude Code](https://claude.com/claude-code) CLI** — nutzt deinen
      bestehenden `claude`-Login, kein API-Key.
 
-   Die Engine lässt sich in der Oberfläche jederzeit umschalten.
+   Engine und Modell wählt man über den ⚙︎-Knopf oben rechts (der Knopf
+   erscheint nur, wenn es etwas zu wählen gibt; Claude wird nur angeboten,
+   wenn die `claude` CLI installiert und eingeloggt ist). Die letzte Wahl
+   bleibt gespeichert.
 
-   Die Oberfläche hat zwei Spalten: links die Zeichenfläche/Upload, rechts ein
-   fortlaufendes **Dokument**. "Speichern & neue Seite" übernimmt die aktuelle
-   Seite ins Dokument und öffnet darunter eine neue, leere Seite — alles bleibt
-   sichtbar als ein zusammenhängendes Dokument. Der LaTeX-Text jeder Seite
-   bleibt jederzeit editierbar (z. B. um Tippfehler zu korrigieren), die
-   Handschrift selbst aber nur, solange die Seite noch die aktuelle ist — einmal
-   gespeichert, lässt sich nur noch der Text anpassen. Das ganze Dokument lässt
-   sich als PDF (Browser-Druckdialog, mit gerenderter Formel) oder Word (.doc)
-   exportieren. Alles wird nur lokal im Browser gespeichert (`localStorage`,
-   inkl. laufendem Auto-Save), nicht auf dem Server.
+   Die Oberfläche hat zwei Spalten über die volle Fensterbreite: links die
+   Zeichenfläche/Upload, rechts ein fortlaufendes **Dokument**. Ein einziger
+   Knopf **„Umwandeln“** schickt die Seite an die KI, die selbst zwischen
+   normalem Text und Mathematik unterscheidet (Text bleibt Text, Formeln
+   werden LaTeX). Die Umwandlung läuft im Hintergrund, die Zeichenfläche ist
+   sofort wieder leer, und das Dokument scrollt automatisch nach unten.
+   Formeln bearbeitet man direkt in der gerenderten Ansicht, der LaTeX-Code
+   passt sich automatisch an (der Rohtext ist pro Seite über „LaTeX“
+   einblendbar). Einzelne Seiten lassen sich löschen (mit „Rückgängig“). Das
+   ganze Dokument lässt sich als PDF (Browser-Druckdialog) oder Word (.doc)
+   exportieren.
+
+   Das Dokument wird laufend im Browser und auf dem Server in `dokument.json`
+   gespeichert, bis man es selbst löscht. Zusätzlich legt der Server nach
+   jeder umgewandelten Seite ein Backup in `autosaves/` an (die letzten 4
+   bleiben erhalten).
+
+   Der **Klausurmodus** schaltet in den Vollbildmodus, zeigt einen Timer, wie
+   lange der Modus schon läuft, und blendet die Modellwahl komplett aus.
 
 2. **Ohne KI** (`ohne_ki.html`) — läuft komplett offline im Browser, keine
    Installation, kein Server nötig. Erkennung per klassischem Bild-Abgleich
@@ -126,12 +138,13 @@ KI-Varianten.
 
 ## Wie es funktioniert
 
-- `index.html` — Zeichenfläche/Upload, Engine- und Modellauswahl, LaTeX-Ausgabe
-  mit MathJax-Vorschau.
+- `index.html` — Zeichenfläche/Upload, Dokument mit MathJax-Vorschau und
+  MathLive-Formeleditor, Engine-/Modellauswahl hinter dem ⚙︎-Knopf.
 - `server.py` — winziger lokaler HTTP-Server (nur Python-Standardbibliothek,
   keine Abhängigkeiten). Leitet das gezeichnete Bild je nach gewählter Engine
   entweder an die lokale Ollama-API (`127.0.0.1:11434`) oder an die `claude`
-  CLI weiter und schickt das LaTeX-Ergebnis zurück an die Seite.
+  CLI weiter und schickt das Ergebnis zurück an die Seite. Speichert außerdem
+  das Dokument (`dokument.json`) und die Backups (`autosaves/`).
 - `ohne_ki.html` — eigenständige Seite ohne Server: normiert das gezeichnete
   Zeichen auf ein Raster und vergleicht es mit zur Laufzeit erzeugten
   Schriftmustern.
