@@ -35,6 +35,18 @@ Auf jedem Mac, an dem der Stick steckt, `start.command` per Doppelklick
 starten. Öffnet automatisch `http://127.0.0.1:8765` im Standardbrowser.
 Terminal-Fenster schließen beendet Server und Ollama sauber.
 
+## Update auf eine neue Version
+
+`update.command` per Doppelklick starten (braucht Internet, dauert Sekunden).
+Es lädt nur `app/index.html` und `app/server.py` neu von GitHub. Python,
+Ollama, das Modell und dein Dokument (`app/dokument.json`, `app/autosaves/`)
+bleiben, wie sie sind, es wird also nichts Großes neu heruntergeladen. Läuft
+`start.command` gerade, danach das Fenster schließen und neu starten.
+
+Ohne Internet geht es auch von Hand: die beiden Dateien
+`portable-mac/app/index.html` und `portable-mac/app/server.py` aus dem Repo
+holen und im Ordner `app/` auf dem Stick ersetzen.
+
 ## Hinweise
 
 - Ein günstiger/langsamer USB-Stick bremst das Laden des Modells spürbar
