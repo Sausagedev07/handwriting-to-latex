@@ -31,6 +31,24 @@ def read_state():
             return None
 
 
+# Nach jeder fertig umgewandelten Seite zusätzlich eine Sicherung in
+# autosaves/ - es bleiben immer nur die letzten AUTOSAVE_KEEP, die älteste wird
+# ersetzt. Wiederherstellen: gewünschte Datei als dokument.json kopieren.
+AUTOSAVE_DIR = HERE / "autosaves"
+AUTOSAVE_KEEP = 4
+
+
+def write_autosave(state):
+    import time
+    with _state_lock:
+        AUTOSAVE_DIR.mkdir(exist_ok=True)
+        name = time.strftime("autosave-%Y-%m-%d_%H-%M-%S") + f"-{int(time.time() * 1000) % 1000:03d}.json"
+        (AUTOSAVE_DIR / name).write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+        saves = sorted(AUTOSAVE_DIR.glob("autosave-*.json"))
+        for old in saves[:-AUTOSAVE_KEEP]:
+            old.unlink()
+
+
 def write_state(state):
     tmp = STATE_FILE.with_suffix(".json.tmp")
     with _state_lock:
@@ -119,7 +137,10 @@ class Handler(BaseHTTPRequestHandler):
                 state = json.loads(self.rfile.read(length).decode("utf-8"))
                 if not isinstance(state, dict) or not isinstance(state.get("blocks"), list):
                     raise ValueError("blocks fehlt")
+                autosave = bool(state.pop("autosave", False))
                 write_state(state)
+                if autosave:
+                    write_autosave(state)
                 self._send_json(200, {"ok": True})
             except Exception as exc:
                 print(f"[state] Speichern fehlgeschlagen: {exc!r}")

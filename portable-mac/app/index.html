@@ -372,7 +372,7 @@ async function runJob(block, engine) {
       block.latex = p.mode === 'text' ? plainTextToLatex(data.latex) : ('$' + data.latex + '$');
       delete block.pending;
       refreshBlockDOM(block);
-      persistState();
+      persistState(true);
       scrollDocToEnd();
       const idx = blocks.indexOf(block) + 1;
       if (pendingBlocks().length === 0) {
@@ -649,9 +649,12 @@ function hasActiveContent() {
 // Gerät und bleibt, bis man das Dokument mit "Verlauf löschen" leert.
 let serverSaveRunning = false;
 let serverSaveAgain = false;
+let serverAutosaveAgain = false;
 
 let lastSavedAt = 0;
-function persistState() {
+// autosave=true (nach jeder fertig umgewandelten Seite): der Server legt
+// zusätzlich eine Sicherungsdatei in autosaves/ an (die letzten 4 bleiben).
+function persistState(autosave) {
   lastSavedAt = Date.now();
   const json = JSON.stringify({ blocks, savedAt: lastSavedAt });
   try {
@@ -659,14 +662,19 @@ function persistState() {
   } catch (err) {
     // Browser-Speicher voll: kein Problem, solange der Server speichert.
   }
-  saveToServer(json);
+  saveToServer(autosave);
 }
 
-async function saveToServer(json) {
-  if (serverSaveRunning) { serverSaveAgain = true; return; }
+async function saveToServer(autosave) {
+  if (serverSaveRunning) {
+    serverSaveAgain = true;
+    if (autosave) serverAutosaveAgain = true;
+    return;
+  }
   serverSaveRunning = true;
   try {
-    const res = await fetch('/state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: json });
+    const body = JSON.stringify({ blocks, savedAt: lastSavedAt, autosave: !!autosave });
+    const res = await fetch('/state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
     if (!res.ok) throw new Error('HTTP ' + res.status);
   } catch (err) {
     statusEl.className = 'status err';
@@ -675,7 +683,9 @@ async function saveToServer(json) {
     serverSaveRunning = false;
     if (serverSaveAgain) {
       serverSaveAgain = false;
-      saveToServer(JSON.stringify({ blocks, savedAt: Date.now() }));
+      const again = serverAutosaveAgain;
+      serverAutosaveAgain = false;
+      saveToServer(again);
     }
   }
 }
