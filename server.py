@@ -8,9 +8,11 @@ import base64
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import urllib.request
 import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -127,6 +129,32 @@ def strip_fences(text: str) -> str:
     return text
 
 
+# Die Claude-Engine wird nur angeboten, wenn die `claude` CLI installiert und
+# eingeloggt ist (`claude auth status` -> "loggedIn": true). Das Ergebnis wird
+# kurz zwischengespeichert, damit nicht jeder Seitenaufruf die CLI startet.
+_claude_check = {"at": 0.0, "ok": False}
+CLAUDE_CHECK_TTL = 60
+
+
+def claude_cli_available():
+    now = time.time()
+    if now - _claude_check["at"] < CLAUDE_CHECK_TTL:
+        return _claude_check["ok"]
+    ok = False
+    if shutil.which("claude"):
+        try:
+            result = subprocess.run(
+                ["claude", "auth", "status"],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                env=claude_subprocess_env(), timeout=15,
+            )
+            ok = bool(json.loads(result.stdout or "{}").get("loggedIn"))
+        except Exception as exc:
+            print(f"[models] claude auth status fehlgeschlagen: {exc!r}")
+    _claude_check.update(at=now, ok=ok)
+    return ok
+
+
 def list_ollama_models():
     try:
         with urllib.request.urlopen(OLLAMA_TAGS_URL, timeout=3) as resp:
@@ -160,9 +188,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/models":
             ollama_models = list_ollama_models()
+            claude_ok = claude_cli_available()
             self._send_json(200, {
                 "ollama": ollama_models,
-                "claude": CLAUDE_MODELS,
+                "claude": CLAUDE_MODELS if claude_ok else [],
+                "claude_available": claude_ok,
                 "defaults": {
                     "ollama": ollama_models[0] if ollama_models else DEFAULT_OLLAMA_MODEL,
                     "claude": DEFAULT_CLAUDE_MODEL,

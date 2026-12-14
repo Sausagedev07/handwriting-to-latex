@@ -12,6 +12,7 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
 <style>
   :root { --bg: #f5f5f7; --panel: #fff; --border: #d9d9df; --text: #1d1d1f; --accent: #2563eb; --muted: #6b6b70; }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
     margin: 0; padding: 24px; background: var(--bg); color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -94,13 +95,13 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
 </head>
 <body>
   <h1>Handschrift → LaTeX</h1>
-  <div class="sub">Engine wählbar: lokales Modell (Ollama, keine Cloud) oder Claude CLI (eigener Login)</div>
+  <div class="sub" id="engineHint" hidden>Engine wählbar: lokales Modell (Ollama, keine Cloud) oder Claude CLI (eigener Login)</div>
 
   <div class="layout">
     <div class="panel col-input">
-      <div class="row engineRow" style="margin-top:0">
-        <label for="engine">Engine:</label>
-        <select id="engine">
+      <div class="row engineRow" id="engineRow" style="margin-top:0" hidden>
+        <label for="engine" class="engineOnly">Engine:</label>
+        <select id="engine" class="engineOnly">
           <option value="ollama">Lokal (Ollama)</option>
           <option value="claude">Claude CLI</option>
         </select>
@@ -345,9 +346,28 @@ async function loadModels() {
     const res = await fetch('/models');
     availableModels = await res.json();
   } catch (err) {
-    availableModels = { ollama: [], claude: ['sonnet', 'opus', 'haiku'], defaults: {} };
+    availableModels = { ollama: [], claude: [], claude_available: false, defaults: {} };
   }
+  // Claude nur anbieten, wenn die CLI installiert und eingeloggt ist. Sonst
+  // verschwinden Engine-Auswahl und Hinweis ganz; die Modellauswahl bleibt
+  // nur, wenn mehrere lokale Modelle installiert sind.
+  const claudeOk = !!availableModels.claude_available;
+  const ollamaCount = (availableModels.ollama || []).length;
+  if (!claudeOk) {
+    const opt = engineSel.querySelector('option[value="claude"]');
+    if (opt) opt.remove();
+    engineSel.value = 'ollama';
+  }
+  document.querySelectorAll('.engineOnly').forEach((el) => { el.hidden = !claudeOk; });
+  document.getElementById('engineHint').hidden = !claudeOk;
+  document.getElementById('engineRow').hidden = !claudeOk && ollamaCount <= 1;
   populateModelSelect();
+  // Ohne installiertes Modell trotzdem das Standardmodell schicken.
+  if (!modelSel.value && availableModels.defaults && availableModels.defaults.ollama) {
+    const o = document.createElement('option');
+    o.value = o.textContent = availableModels.defaults.ollama;
+    modelSel.appendChild(o);
+  }
 }
 engineSel.onchange = populateModelSelect;
 loadModels();
