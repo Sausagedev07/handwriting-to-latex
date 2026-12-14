@@ -19,15 +19,16 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
   }
   h1 { font-size: 20px; margin: 0; }
   .sub { color: var(--muted); font-size: 13px; margin-top: -8px; }
-  .layout { display: flex; flex-wrap: wrap; gap: 16px; width: 100%; max-width: 1100px; align-items: flex-start; }
+  .layout { display: flex; flex-wrap: wrap; gap: 16px; width: 100%; max-width: 1100px; align-items: stretch; }
   .panel {
     background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
     padding: 16px;
   }
-  .col-input { flex: 1 1 380px; min-width: 0; }
+  /* Linke Spalte geht so weit nach unten wie das Dokument; die Zeichenfläche füllt den freien Platz. */
+  .col-input { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; }
   .col-doc { flex: 1.4 1 460px; min-width: 0; }
   canvas {
-    width: 100%; aspect-ratio: 2 / 1; background: #fff; border: 1px dashed var(--border);
+    width: 100%; flex: 1 1 0; min-height: 260px; background: #fff; border: 1px dashed var(--border);
     border-radius: 8px; touch-action: none; cursor: crosshair; display: block;
   }
   .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
@@ -79,7 +80,7 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
   .status { font-size: 13px; color: var(--muted); min-height: 18px; margin-top: 8px; }
   .status.err { color: #c0392b; }
 
-  .docList { display: flex; flex-direction: column; margin-top: 12px; max-height: calc(100vh - 140px); overflow-y: auto; }
+  .docList { display: flex; flex-direction: column; margin-top: 12px; height: calc(100vh - 190px); min-height: 300px; overflow-y: auto; }
   .docBlock { padding: 14px 0; border-top: 1px solid var(--border); }
   .docBlock:first-child { border-top: none; padding-top: 0; }
   .docBlockHead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
@@ -179,6 +180,52 @@ window.addEventListener('mouseup', end);
 canvas.addEventListener('touchstart', start, { passive: false });
 canvas.addEventListener('touchmove', move, { passive: false });
 canvas.addEventListener('touchend', end);
+
+/* ---------- Größe der Zeichenfläche ---------- */
+// Die Zeichenfläche wächst mit der Spalte mit. Die Breite bleibt 800 Pixel,
+// die Höhe passt sich dem Seitenverhältnis an, damit Striche nicht verzerrt
+// werden. Was schon gezeichnet ist, bleibt dabei erhalten.
+function fitCanvasToBox() {
+  const r = canvas.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const h = Math.max(200, Math.round(canvas.width * r.height / r.width));
+  if (Math.abs(h - canvas.height) < 4) return;
+  const tmp = document.createElement('canvas');
+  tmp.width = canvas.width; tmp.height = canvas.height;
+  tmp.getContext('2d').drawImage(canvas, 0, 0);
+  canvas.height = h;
+  resetCanvas();
+  ctx.drawImage(tmp, 0, 0);
+}
+if (window.ResizeObserver) new ResizeObserver(fitCanvasToBox).observe(canvas);
+fitCanvasToBox();
+
+// Zum Umwandeln nur den beschriebenen Bereich (plus Rand) schicken - die
+// Fläche ist jetzt groß und meist zum Großteil leer.
+function croppedCanvasDataUrl() {
+  const w = canvas.width, h = canvas.height;
+  const d = ctx.getImageData(0, 0, w, h).data;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (d[i] < 200 || d[i + 1] < 200 || d[i + 2] < 200) {
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x1 < 0) return canvas.toDataURL('image/png');
+  const pad = 30;
+  x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad);
+  x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+  const out = document.createElement('canvas');
+  out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+  const o = out.getContext('2d');
+  o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height);
+  o.drawImage(canvas, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+  return out.toDataURL('image/png');
+}
 
 /* ---------- Rückgängig / Wiederholen (nur Zeichenfläche) ---------- */
 // Vor jeder Änderung an der Leinwand (Strich, Hochladen, Löschen) wird ein
@@ -406,7 +453,7 @@ function runRecognition(mode) {
   promoteIfActiveAlreadyHasResult();
   const block = activeBlock();
   block.pending = {
-    image: canvas.toDataURL('image/png'),
+    image: croppedCanvasDataUrl(),
     mode,
     engine: engineSel.value,
     model: modelSel.value,
@@ -788,7 +835,7 @@ function renderAll() {
   const active = activeBlock();
   if (active && active.image) {
     const img = new Image();
-    img.onload = () => { resetCanvas(); ctx.drawImage(img, 0, 0, canvas.width, canvas.height); };
+    img.onload = () => { resetCanvas(); ctx.drawImage(img, 0, 0); };
     img.src = active.image;
     dirty = true;
     if (autoSaveEl) autoSaveEl.textContent = 'Automatisch gespeichert.';
