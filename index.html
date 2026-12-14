@@ -629,6 +629,7 @@ function appendBlockDOM(block, index) {
       '<div class="docBlockBtns">' +
         '<button class="ghost small docSrc" title="LaTeX-Quelltext ein-/ausblenden">LaTeX</button>' +
         '<button class="ghost small docCopy">Kopieren</button>' +
+        '<button class="ghost small docDel" title="Diese Seite löschen">Löschen</button>' +
       '</div>' +
     '</div>' +
     '<textarea class="latexBox" placeholder="Hier erscheint das Ergebnis - oder tippe direkt (z. B. um einen Tippfehler zu korrigieren)."></textarea>' +
@@ -719,6 +720,8 @@ function appendBlockDOM(block, index) {
     mathEl.style.display = '';
   });
 
+  root.querySelector('.docDel').addEventListener('click', () => deletePage(block));
+
   copyBtn.addEventListener('click', () => {
     navigator.clipboard.writeText(block.latex);
     const old = copyBtn.textContent;
@@ -730,6 +733,65 @@ function appendBlockDOM(block, index) {
   renderBlockPreview(block, mathEl);
   root.classList.toggle('pending', !!block.pending);
   root.classList.toggle('failed', !!(block.pending && block.pending.error));
+}
+
+// Baut die Seitenliste neu auf (z. B. nach dem Löschen einer Seite), ohne die
+// Zeichenfläche anzufassen. Nummern werden dabei neu vergeben.
+function rebuildDoc() {
+  blockEls.clear();
+  docListEl.innerHTML = '';
+  blocks.forEach((b, i) => appendBlockDOM(b, i));
+}
+
+// Einzelne Seite löschen. Die letzte (aktive) Seite gehört zur Zeichenfläche:
+// sie wird nur geleert (Text und Zeichnung). Danach lässt sich das Löschen
+// über "Rückgängig" in der Statuszeile zurücknehmen, bis zur nächsten Löschung.
+let lastDeleted = null;
+function deletePage(block) {
+  const idx = blocks.indexOf(block);
+  if (idx < 0) return;
+  const isActive = idx === blocks.length - 1;
+  if (isActive) {
+    lastDeleted = { block, idx, active: true, latex: block.latex, pending: block.pending, image: dirty ? canvas.toDataURL('image/png') : null };
+    block.latex = '';
+    delete block.pending;
+    delete block.image;
+    resetCanvas();
+    dirty = false;
+    refreshBlockDOM(block);
+  } else {
+    lastDeleted = { block, idx, active: false };
+    blocks.splice(idx, 1);
+    rebuildDoc();
+  }
+  persistState();
+  statusEl.className = 'status';
+  statusEl.innerHTML = 'Seite ' + (idx + 1) + ' gelöscht. <button class="small" id="undoDelete">Rückgängig</button>';
+  document.getElementById('undoDelete').onclick = undoDelete;
+}
+
+function undoDelete() {
+  const d = lastDeleted;
+  if (!d) return;
+  lastDeleted = null;
+  if (d.active) {
+    if (!blocks.includes(d.block)) return;
+    d.block.latex = d.latex;
+    if (d.pending) d.block.pending = d.pending;
+    if (d.image) {
+      const img = new Image();
+      img.onload = () => { resetCanvas(); ctx.drawImage(img, 0, 0); dirty = true; scheduleAutoSave(); };
+      img.src = d.image;
+    }
+    refreshBlockDOM(d.block);
+  } else {
+    blocks.splice(Math.min(d.idx, blocks.length - 1), 0, d.block);
+    rebuildDoc();
+  }
+  persistState();
+  pumpQueue();
+  statusEl.className = 'status';
+  statusEl.textContent = 'Seite ' + (d.idx + 1) + ' wiederhergestellt.';
 }
 
 // Aktualisiert die Anzeige einer Seite (z. B. wenn ihre Umwandlung fertig ist).
