@@ -50,6 +50,7 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
   /* LaTeX-Quelltext ist standardmäßig ausgeblendet; pro Seite per "LaTeX"-Knopf einblendbar. */
   .docBlock.showSource textarea.latexBox { display: block; }
   .docBlockBtns { display: flex; gap: 6px; }
+  .previewMath .mixed { text-align: left; line-height: 1.7; font-size: 17px; }
   .previewMath:empty::before { content: "Leer - klicken zum Tippen"; color: var(--muted); font-size: 14px; }
   .preview {
     background: #fafafa; border: 1px solid var(--border); border-radius: 8px;
@@ -120,8 +121,7 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
         <button id="clear">Löschen</button>
         <label class="filebtn" for="file">Bild hochladen…</label>
         <input type="file" id="file" accept="image/*">
-        <button id="convertText">Text erkennen</button>
-        <button id="convert" class="primary">In LaTeX umwandeln</button>
+        <button id="convert" class="primary" title="Text bleibt Text, Formeln werden zu LaTeX">Umwandeln</button>
       </div>
       <div class="row">
         <span class="status" id="autoSaveStatus" style="margin-top:0"></span>
@@ -341,7 +341,30 @@ function plainTextToLatex(t) {
   return '$\\text{' + esc + '}$';
 }
 
-const convertTextBtn = document.getElementById('convertText');
+// Ergebnis des Knopfs "Umwandeln" (mode 'auto'): Text mit Formeln in $...$ /
+// $$...$$. Kommt nur eine nackte Formel ohne $ zurück, wird sie eingerahmt.
+function normalizeMixed(t) {
+  const v = (t || '').trim();
+  if (v.includes('$')) return v;
+  if (/[\\^_{}=]/.test(v) && !/[a-zäöüß]{3,}\s+[a-zäöüß]{3,}/i.test(v)) return '$$' + v + '$$';
+  return v;
+}
+
+// Eine Seite ist "reine Formel", wenn sie genau ein $...$ bzw. $$...$$ ist.
+// Dann wird sie groß als Formel gezeigt und per MathLive bearbeitet; sonst
+// (Text mit Formeln) als Text mit eingebetteten Formeln.
+function isPureMath(latex) {
+  const v = latex.trim();
+  return /^\$\$[^$]+\$\$$/.test(v) || /^\$[^$]+\$$/.test(v);
+}
+
+// HTML für Vorschau und PDF-Export.
+function latexToHtml(latex) {
+  const v = latex.trim();
+  if (!v) return '';
+  if (isPureMath(v)) return '$$' + escapeHtml(v.replace(/^\$+|\$+$/g, '')) + '$$';
+  return '<div class="mixed">' + escapeHtml(v).replace(/\n?(\$\$[^$]+\$\$)\n?/g, '$1').replace(/\n/g, '<br>') + '</div>';
+}
 
 // Umwandeln läuft im Hintergrund: Die Zeichnung wird als eigene Seite mit
 // Platzhalter ("wird umgewandelt …") ins Dokument gelegt, die Leinwand ist
@@ -393,7 +416,8 @@ async function runJob(block, engine) {
     if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
     // Seite inzwischen gelöscht (z. B. "Verlauf löschen")? Dann Ergebnis verwerfen.
     if (blocks.includes(block)) {
-      block.latex = p.mode === 'text' ? plainTextToLatex(data.latex) : ('$' + data.latex + '$');
+      block.latex = p.mode === 'text' ? plainTextToLatex(data.latex)
+        : p.mode === 'auto' ? normalizeMixed(data.latex) : ('$' + data.latex + '$');
       delete block.pending;
       refreshBlockDOM(block);
       persistState(true);
@@ -449,8 +473,8 @@ function retryJob(block) {
   pumpQueue();
 }
 
-convertBtn.onclick = () => runRecognition('latex');
-convertTextBtn.onclick = () => runRecognition('text');
+// Ein Knopf für alles: die KI unterscheidet selbst zwischen Text und Formeln.
+convertBtn.onclick = () => runRecognition('auto');
 
 /* ---------- Dokument: fortlaufende Seiten (kein separater Verlauf) ---------- */
 const STORAGE_KEY = 'htl_state_v3';
@@ -512,8 +536,7 @@ function renderBlockPreview(block, mathEl) {
     }
     return;
   }
-  const val = block.latex.trim();
-  mathEl.innerHTML = val ? ('$$' + val.replace(/^\$+|\$+$/g, '') + '$$') : '';
+  mathEl.innerHTML = latexToHtml(block.latex);
   if (window.MathJax && window.MathJax.typesetPromise) {
     window.MathJax.typesetPromise([mathEl]).then(scrollDocToEndIfSticky).catch(() => {});
   }
@@ -569,7 +592,8 @@ function appendBlockDOM(block, index) {
     if (block.pending) return;
     if (editEl.style.display === 'block' || fieldEl.style.display === 'block') return;
     const isText = TEXT_ONLY_RE.test(block.latex.trim());
-    if (!isText && window.customElements && customElements.get('math-field')) {
+    const useField = !isText && (block.latex.trim() === '' || isPureMath(block.latex));
+    if (useField && window.customElements && customElements.get('math-field')) {
       fieldEl.value = block.latex.trim().replace(/^\$+|\$+$/g, '');
       mathEl.style.display = 'none';
       fieldEl.style.display = 'block';
@@ -884,7 +908,7 @@ document.getElementById('exportPdf').onclick = () => {
     return;
   }
   const sections = blocks.filter((b) => b.latex.trim() !== '').map((b, i) =>
-    '<div class="export-page"><h2>Seite ' + (i + 1) + '</h2><div class="m">$$' + escapeHtml(b.latex.replace(/^\$+|\$+$/g, '')) + '$$</div></div>'
+    '<div class="export-page"><h2>Seite ' + (i + 1) + '</h2><div class="m">' + latexToHtml(b.latex) + '</div></div>'
   ).join('\n');
   const win = window.open('', '_blank');
   if (!win) {
