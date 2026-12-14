@@ -91,9 +91,26 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
   .docBlock.failed .pendingNote { color: #c0392b; }
   .pendingNote button { margin-left: 8px; }
   .docBlockLabel { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  /* Klausurmodus: Schalter oben rechts, außerhalb des Layouts */
+  .examCtl {
+    position: fixed; top: 14px; right: 18px; z-index: 50;
+    display: flex; gap: 8px; align-items: center;
+  }
+  .examTimer {
+    font-variant-numeric: tabular-nums; font-weight: 600; font-size: 15px;
+    background: #111; color: #fff; border-radius: 8px; padding: 7px 12px;
+  }
+  body.exam { background: #eef1f6; }
+  body.exam h1::after { content: " · Klausurmodus"; color: var(--accent); }
 </style>
 </head>
 <body>
+  <div class="examCtl" id="examCtl">
+    <button id="examStart" title="Vollbild mit Zeitanzeige">Klausurmodus</button>
+    <span class="examTimer" id="examTimer" hidden title="Zeit seit Start des Klausurmodus">00:00:00</span>
+    <button id="examFull" hidden>Vollbild</button>
+    <button id="examStop" hidden>Beenden</button>
+  </div>
   <h1>Handschrift → LaTeX</h1>
   <div class="sub" id="engineHint" hidden>Engine wählbar: lokales Modell (Ollama, keine Cloud) oder Claude CLI (eigener Login)</div>
 
@@ -980,6 +997,66 @@ document.getElementById('exportWord').onclick = () => {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 };
+
+/* ---------- Klausurmodus ---------- */
+// Startet Vollbild und zeigt oben rechts, wie lange der Modus schon läuft.
+// Der Startzeitpunkt wird gespeichert, damit der Timer ein Neuladen übersteht.
+// Vollbild verlässt man im Browser mit Esc; der Modus läuft dann weiter und
+// "Vollbild" holt es zurück. "Beenden" stoppt den Timer.
+(function examMode() {
+  const KEY = 'htl_exam_start';
+  const startBtn = document.getElementById('examStart');
+  const timerEl = document.getElementById('examTimer');
+  const fullBtn = document.getElementById('examFull');
+  const stopBtn = document.getElementById('examStop');
+  let tick = null;
+
+  function fmt(ms) {
+    const t = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = t % 60;
+    return [h, m, sec].map((n) => String(n).padStart(2, '0')).join(':');
+  }
+  function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+  function enterFull() {
+    const el = document.documentElement;
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (req) { try { const r = req.call(el); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
+  }
+  function exitFull() {
+    const ex = document.exitFullscreen || document.webkitExitFullscreen;
+    if (isFull() && ex) { try { const r = ex.call(document); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
+  }
+  function render() {
+    const start = Number(localStorage.getItem(KEY) || 0);
+    const on = start > 0;
+    document.body.classList.toggle('exam', on);
+    startBtn.hidden = on;
+    timerEl.hidden = stopBtn.hidden = !on;
+    fullBtn.hidden = !on || isFull();
+    if (on) timerEl.textContent = fmt(Date.now() - start);
+    clearInterval(tick);
+    tick = on ? setInterval(() => { timerEl.textContent = fmt(Date.now() - start); }, 1000) : null;
+  }
+  startBtn.onclick = () => {
+    localStorage.setItem(KEY, String(Date.now()));
+    enterFull();
+    render();
+  };
+  fullBtn.onclick = enterFull;
+  stopBtn.onclick = () => {
+    const start = Number(localStorage.getItem(KEY) || 0);
+    localStorage.removeItem(KEY);
+    exitFull();
+    render();
+    if (start) {
+      statusEl.className = 'status';
+      statusEl.textContent = 'Klausurmodus beendet nach ' + fmt(Date.now() - start) + '.';
+    }
+  };
+  document.addEventListener('fullscreenchange', render);
+  document.addEventListener('webkitfullscreenchange', render);
+  render();
+})();
 </script>
 </body>
 </html>
