@@ -7,6 +7,8 @@
 MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/es5/tex-mml-chtml.js" defer></script>
+<!-- MathLive: Formeln direkt in der Vorschau bearbeiten (LaTeX passt sich an) -->
+<script src="https://cdn.jsdelivr.net/npm/mathlive@0.111.4/mathlive.min.js" defer></script>
 <style>
   :root { --bg: #f5f5f7; --panel: #fff; --border: #d9d9df; --text: #1d1d1f; --accent: #2563eb; --muted: #6b6b70; }
   * { box-sizing: border-box; }
@@ -64,6 +66,10 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
     font-size: 10px; color: var(--muted); opacity: 0; transition: opacity .15s;
   }
   .preview:hover::after { opacity: 1; }
+  .previewMathField {
+    display: none; width: 100%; box-sizing: border-box; font-size: 22px;
+    border: 2px solid var(--accent); border-radius: 8px; padding: 6px 10px; background: #fff;
+  }
   .previewEdit {
     display: none; position: absolute; inset: 0; width: 100%; height: 100%;
     box-sizing: border-box; border: 2px solid var(--accent); border-radius: 8px;
@@ -367,6 +373,7 @@ async function runJob(block, engine) {
       delete block.pending;
       refreshBlockDOM(block);
       persistState();
+      scrollDocToEnd();
       const idx = blocks.indexOf(block) + 1;
       if (pendingBlocks().length === 0) {
         statusEl.className = 'status';
@@ -437,6 +444,16 @@ docListEl.addEventListener('scroll', () => {
 function scrollDocToEndIfSticky() {
   if (docStickToBottom) docListEl.scrollTop = docListEl.scrollHeight;
 }
+// Neue Seite oder neues Ergebnis: immer ganz nach unten, auch wenn man vorher
+// hochgescrollt hatte.
+function scrollDocToEnd() {
+  docStickToBottom = true;
+  docListEl.scrollTop = docListEl.scrollHeight;
+}
+// Größenänderungen ohne DOM-Änderung (z. B. nachgeladene MathJax-Schriften).
+if (window.ResizeObserver) {
+  new ResizeObserver(scrollDocToEndIfSticky).observe(docListEl);
+}
 // Fängt neue Seiten, Ergebnisse und das (asynchrone) MathJax-Rendering ab.
 new MutationObserver(scrollDocToEndIfSticky).observe(docListEl, { childList: true, subtree: true, characterData: true });
 let blocks = [];               // [{ id, latex, image? }] - nur der letzte Block hat ggf. ein image
@@ -476,7 +493,7 @@ function renderBlockPreview(block, mathEl) {
   const val = block.latex.trim();
   mathEl.innerHTML = val ? ('$$' + val.replace(/^\$+|\$+$/g, '') + '$$') : '';
   if (window.MathJax && window.MathJax.typesetPromise) {
-    window.MathJax.typesetPromise([mathEl]);
+    window.MathJax.typesetPromise([mathEl]).then(scrollDocToEndIfSticky).catch(() => {});
   }
 }
 
@@ -495,11 +512,13 @@ function appendBlockDOM(block, index) {
     '<div class="preview">' +
       '<div class="previewMath"></div>' +
       '<textarea class="previewEdit" placeholder="LaTeX eingeben…"></textarea>' +
+      '<math-field class="previewMathField"></math-field>' +
     '</div>';
   const textarea = root.querySelector('textarea.latexBox');
   const previewEl = root.querySelector('.preview');
   const mathEl = root.querySelector('.previewMath');
   const editEl = root.querySelector('.previewEdit');
+  const fieldEl = root.querySelector('.previewMathField');
   const copyBtn = root.querySelector('.docCopy');
   root.querySelector('.docSrc').addEventListener('click', () => root.classList.toggle('showSource'));
 
@@ -521,9 +540,20 @@ function appendBlockDOM(block, index) {
   // Erkennungsfehler zu korrigieren (ohne ins Feld darüber wechseln zu müssen).
   // Bei reinem Text (\text{...}) wird nur der geschriebene Text gezeigt,
   // nicht die LaTeX-Syntax drumherum.
+  // Formeln werden direkt als Formel bearbeitet (MathLive): man tippt in der
+  // gerenderten Aufgabe, der LaTeX-Code wird automatisch angepasst. Nur falls
+  // MathLive nicht geladen werden konnte (offline), gibt es das LaTeX-Feld.
   previewEl.addEventListener('click', () => {
     if (block.pending) return;
-    if (editEl.style.display === 'block') return;
+    if (editEl.style.display === 'block' || fieldEl.style.display === 'block') return;
+    const isText = TEXT_ONLY_RE.test(block.latex.trim());
+    if (!isText && window.customElements && customElements.get('math-field')) {
+      fieldEl.value = block.latex.trim().replace(/^\$+|\$+$/g, '');
+      mathEl.style.display = 'none';
+      fieldEl.style.display = 'block';
+      fieldEl.focus();
+      return;
+    }
     editEl.value = toPlainIfTextOnly(block.latex);
     mathEl.style.display = 'none';
     editEl.style.display = 'block';
@@ -536,6 +566,29 @@ function appendBlockDOM(block, index) {
       editEl.blur();
     }
   });
+  function commitMathField() {
+    if (fieldEl.style.display !== 'block') return;
+    const v = fieldEl.getValue ? fieldEl.getValue('latex') : fieldEl.value;
+    fieldEl.style.display = 'none';
+    mathEl.style.display = '';
+    commitLatex(v.trim() ? ('$' + v.trim() + '$') : '');
+  }
+  fieldEl.addEventListener('click', (e) => e.stopPropagation());
+  fieldEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); fieldEl.blur(); }
+    if (e.key === 'Escape') { e.preventDefault(); fieldEl.style.display = 'none'; mathEl.style.display = ''; }
+  });
+  // Während des Tippens schon den LaTeX-Code mitführen (sichtbar unter "LaTeX").
+  fieldEl.addEventListener('input', () => {
+    const v = fieldEl.getValue ? fieldEl.getValue('latex') : fieldEl.value;
+    textarea.value = v.trim() ? ('$' + v.trim() + '$') : '';
+  });
+  fieldEl.addEventListener('focusout', () => setTimeout(() => {
+    // Die virtuelle Tastatur von MathLive nimmt kurz den Fokus - dann nicht schließen.
+    if (document.activeElement === fieldEl) return;
+    commitMathField();
+  }, 0));
+
   editEl.addEventListener('blur', () => {
     commitLatex(fromPlainIfTextOnly(block.latex, editEl.value));
     editEl.style.display = 'none';
@@ -591,21 +644,61 @@ function hasActiveContent() {
   return dirty || (block && block.latex.trim() !== '');
 }
 
+// Gespeichert wird doppelt: im Browser (localStorage) und auf dem Server in
+// dokument.json. Die Server-Kopie gilt für jede Adresse/jeden Port und jedes
+// Gerät und bleibt, bis man das Dokument mit "Verlauf löschen" leert.
+let serverSaveRunning = false;
+let serverSaveAgain = false;
+
+let lastSavedAt = 0;
 function persistState() {
+  lastSavedAt = Date.now();
+  const json = JSON.stringify({ blocks, savedAt: lastSavedAt });
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ blocks }));
+    localStorage.setItem(STORAGE_KEY, json);
+  } catch (err) {
+    // Browser-Speicher voll: kein Problem, solange der Server speichert.
+  }
+  saveToServer(json);
+}
+
+async function saveToServer(json) {
+  if (serverSaveRunning) { serverSaveAgain = true; return; }
+  serverSaveRunning = true;
+  try {
+    const res = await fetch('/state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: json });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
   } catch (err) {
     statusEl.className = 'status err';
-    statusEl.textContent = 'Automatisches Speichern fehlgeschlagen (Speicher voll?).';
+    statusEl.textContent = 'Speichern auf dem Server fehlgeschlagen - Daten sind nur im Browser gesichert.';
+  } finally {
+    serverSaveRunning = false;
+    if (serverSaveAgain) {
+      serverSaveAgain = false;
+      saveToServer(JSON.stringify({ blocks, savedAt: Date.now() }));
+    }
   }
 }
+
+// Beim Schließen/Neuladen noch ausstehende Änderungen sofort sichern.
+window.addEventListener('pagehide', () => {
+  if (!autoSaveTimer) return;
+  clearTimeout(autoSaveTimer);
+  autoSaveTimer = null;
+  autoSaveTimer = null;
+  const json = JSON.stringify({ blocks, savedAt: Date.now() });
+  try { localStorage.setItem(STORAGE_KEY, json); } catch (err) {}
+  if (navigator.sendBeacon) navigator.sendBeacon('/state', new Blob([json], { type: 'application/json' }));
+});
 
 function scheduleAutoSave() {
   const active = activeBlock();
   if (active) active.image = dirty ? canvas.toDataURL('image/png') : undefined;
   if (autoSaveEl) autoSaveEl.textContent = 'Speichert …';
   clearTimeout(autoSaveTimer);
+  autoSaveTimer = null;
   autoSaveTimer = setTimeout(() => {
+    autoSaveTimer = null;
     persistState();
     if (autoSaveEl) autoSaveEl.textContent = hasActiveContent() ? 'Automatisch gespeichert.' : '';
   }, 500);
@@ -618,10 +711,12 @@ function scheduleAutoSave() {
 // promoteIfActiveAlreadyHasResult).
 function startNewPage(keepCanvas) {
   clearTimeout(autoSaveTimer);
+  autoSaveTimer = null;
   delete activeBlock().image;
   const block = { id: newBlockId(), latex: '' };
   blocks.push(block);
   appendBlockDOM(block, blocks.length - 1);
+  scrollDocToEnd();
   if (!keepCanvas) {
     resetCanvas();
     dirty = false;
@@ -650,6 +745,7 @@ document.getElementById('clearAll').onclick = () => {
   if (!blocks.some((b) => b.latex.trim() !== '') && !dirty) return;
   if (!confirm('Gesamten Verlauf löschen? Alle gespeicherten Seiten gehen verloren.')) return;
   clearTimeout(autoSaveTimer);
+  autoSaveTimer = null;
   blocks = [{ id: newBlockId(), latex: '' }];
   blockEls.clear();
   docListEl.innerHTML = '';
@@ -671,16 +767,13 @@ document.getElementById('saveNew').onclick = () => {
   startNewPage();
 };
 
-/* Beim Start: Dokument laden; falls die letzte (aktive) Seite noch eine
-   Zeichnung offen hatte, diese auf die Leinwand zurückholen. */
-(function init() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const state = raw ? JSON.parse(raw) : null;
-    blocks = (state && state.blocks && state.blocks.length) ? state.blocks : [{ id: newBlockId(), latex: '' }];
-  } catch (err) {
-    blocks = [{ id: newBlockId(), latex: '' }];
-  }
+/* Beim Start: Dokument laden - erst sofort aus dem Browser, dann die
+   Server-Kopie (dokument.json) nachladen und die neuere nehmen. Falls die
+   letzte (aktive) Seite noch eine Zeichnung offen hatte, diese auf die
+   Leinwand zurückholen. */
+function renderAll() {
+  blockEls.clear();
+  docListEl.innerHTML = '';
   blocks.forEach((block, i) => appendBlockDOM(block, i));
   const active = activeBlock();
   if (active && active.image) {
@@ -689,10 +782,70 @@ document.getElementById('saveNew').onclick = () => {
     img.src = active.image;
     dirty = true;
     if (autoSaveEl) autoSaveEl.textContent = 'Automatisch gespeichert.';
+  } else {
+    resetCanvas();
+    dirty = false;
   }
+  scrollDocToEnd();
+}
+
+function hasContent(b) {
+  return (b.latex && b.latex.trim() !== '') || !!b.pending;
+}
+
+(async function init() {
+  let local = null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    local = raw ? JSON.parse(raw) : null;
+  } catch (err) {
+    local = null;
+  }
+  blocks = (local && local.blocks && local.blocks.length) ? local.blocks : [{ id: newBlockId(), latex: '' }];
+  renderAll();
+
+  let server = null;
+  try {
+    const res = await fetch('/state');
+    if (res.ok) server = await res.json();
+  } catch (err) {
+    server = null;
+  }
+  if (server && Array.isArray(server.blocks) && server.blocks.length) {
+    const localNewer = local && local.savedAt && local.savedAt > (server.savedAt || 0);
+    if (!localNewer) {
+      // Ältere Browser-Daten ohne Zeitstempel (z. B. von einem anderen Port)
+      // nicht verlieren: Seiten, die der Server nicht kennt, mit übernehmen.
+      const known = new Set(server.blocks.map((b) => b.id));
+      const extra = (local && !local.savedAt && local.blocks ? local.blocks : [])
+        .filter((b) => hasContent(b) && !known.has(b.id))
+        .map((b) => { const c = Object.assign({}, b); delete c.image; return c; });
+      blocks = server.blocks.slice(0, -1).concat(extra, server.blocks.slice(-1));
+      renderAll();
+    }
+  }
+  persistState();
   // Beim letzten Mal noch nicht fertig umgewandelte Seiten weiter abarbeiten.
   pumpQueue();
 })();
+
+// Kommt man zu diesem Tab zurück und wurde inzwischen woanders (anderer Tab,
+// anderes Gerät) gespeichert, die neuere Fassung übernehmen - sonst würde
+// dieser Tab sie beim nächsten Speichern überschreiben.
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || runningIds.size || autoSaveTimer) return;
+  try {
+    const res = await fetch('/state');
+    const server = res.ok ? await res.json() : null;
+    if (server && Array.isArray(server.blocks) && server.blocks.length && (server.savedAt || 0) > lastSavedAt) {
+      blocks = server.blocks;
+      lastSavedAt = server.savedAt;
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(server)); } catch (err) {}
+      renderAll();
+      pumpQueue();
+    }
+  } catch (err) {}
+});
 
 /* ---------- Export ---------- */
 function escapeHtml(s) {
