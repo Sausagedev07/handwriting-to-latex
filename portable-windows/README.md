@@ -30,6 +30,18 @@ Auf jedem Windows-PC, an dem der Stick steckt, einfach `start.bat` per
 Doppelklick starten. Öffnet automatisch `http://127.0.0.1:8765` im
 Standardbrowser.
 
+## Update auf eine neue Version
+
+`update.bat` per Doppelklick starten (braucht Internet, dauert Sekunden). Es
+lädt nur `app\index.html` und `app\server.py` neu von GitHub. Python,
+Ollama, das Modell und dein Dokument (`app\dokument.json`, `app\autosaves\`)
+bleiben, wie sie sind, es wird also nichts Großes neu heruntergeladen. Läuft
+`start.bat` gerade, danach das Fenster schließen und neu starten.
+
+Ohne Internet am Stick-PC geht es auch von Hand: die beiden Dateien
+`portable-windows/app/index.html` und `portable-windows/app/server.py` aus dem
+Repo holen und im Ordner `app\` auf dem Stick ersetzen.
+
 ## Hinweise
 
 - Ein günstiger/langsamer USB-Stick bremst das Laden des Modells spürbar
