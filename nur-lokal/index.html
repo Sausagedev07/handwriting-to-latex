@@ -72,6 +72,11 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
   .docBlock { padding: 14px 0; border-top: 1px solid var(--border); }
   .docBlock:first-child { border-top: none; padding-top: 0; }
   .docBlockHead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .docBlock.pending .preview { cursor: default; border-style: dashed; }
+  .docBlock.pending .preview::after { display: none; }
+  .pendingNote { font-size: 14px; color: var(--muted); }
+  .docBlock.failed .pendingNote { color: #c0392b; }
+  .pendingNote button { margin-left: 8px; }
   .docBlockLabel { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
 </style>
 </head>
@@ -265,39 +270,111 @@ function plainTextToLatex(t) {
 
 const convertTextBtn = document.getElementById('convertText');
 
+// Umwandeln läuft im Hintergrund: Die Zeichnung wird als eigene Seite mit
+// Platzhalter ("wird umgewandelt …") ins Dokument gelegt, die Leinwand ist
+// sofort wieder leer und man kann direkt weiterschreiben. Die Aufträge
+// stehen in einer Warteschlange (lokal eins nach dem anderen, da Ollama ohnehin
+// nur eins gleichzeitig rechnet; Claude bis zu zwei parallel) und werden mit
+// in localStorage gespeichert, sodass sie nach einem Neuladen weiterlaufen.
 // mode 'latex': Formel -> LaTeX; mode 'text': nur Texterkennung, kein LaTeX.
-async function runRecognition(mode) {
-  const dataUrl = canvas.toDataURL('image/png');
-  convertBtn.disabled = true;
-  convertTextBtn.disabled = true;
-  statusEl.className = 'status';
-  statusEl.textContent = 'Lokales Modell liest ' + (mode === 'text' ? 'den Text' : 'die Handschrift') + ' … (kann 10–30s dauern)';
+function engineLimit() { return 1; }
+const runningJobs = {};          // engine -> Anzahl laufender Aufträge
+const runningIds = new Set();    // Block-IDs, die gerade umgewandelt werden
+
+function pendingBlocks() {
+  return blocks.filter((b) => b.pending && !b.pending.error);
+}
+
+function updateQueueStatus() {
+  const open = pendingBlocks().length;
+  if (open > 0) {
+    statusEl.className = 'status';
+    statusEl.textContent = open === 1
+      ? 'Eine Seite wird im Hintergrund umgewandelt - du kannst schon weiterschreiben.'
+      : open + ' Seiten werden im Hintergrund umgewandelt - du kannst schon weiterschreiben.';
+  }
+}
+
+function pumpQueue() {
+  for (const block of pendingBlocks()) {
+    if (runningIds.has(block.id)) continue;
+    const engine = block.pending.engine || 'ollama';
+    if ((runningJobs[engine] || 0) >= engineLimit(engine)) continue;
+    runJob(block, engine);
+  }
+  updateQueueStatus();
+}
+
+async function runJob(block, engine) {
+  runningIds.add(block.id);
+  runningJobs[engine] = (runningJobs[engine] || 0) + 1;
+  const p = block.pending;
+  refreshBlockDOM(block, 'läuft');
   try {
     const res = await fetch('/convert', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image: dataUrl, mode })
+      body: JSON.stringify({ image: p.image, mode: p.mode })
     });
     const data = await res.json();
     if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
-    promoteIfActiveAlreadyHasResult();
-    setActiveLatex(mode === 'text' ? plainTextToLatex(data.latex) : ('$' + data.latex + '$'));
-    // Umwandeln speichert wie "Speichern & neue Seite": das Ergebnis ist ab
-    // jetzt eine fertige Seite im Dokument. Die Zeichnung bleibt zur Kontrolle
-    // auf der Leinwand stehen, gehört aber nicht mehr zur neuen (leeren)
-    // Seite - "Löschen" leert danach nur noch die Leinwand.
-    startNewPage(true);
-    dirty = false;
-    scheduleAutoSave();
-    statusEl.textContent = 'Fertig - als Seite ' + (blocks.length - 1) + ' gespeichert.';
+    // Seite inzwischen gelöscht (z. B. "Verlauf löschen")? Dann Ergebnis verwerfen.
+    if (blocks.includes(block)) {
+      block.latex = p.mode === 'text' ? plainTextToLatex(data.latex) : ('$' + data.latex + '$');
+      delete block.pending;
+      refreshBlockDOM(block);
+      persistState();
+      const idx = blocks.indexOf(block) + 1;
+      if (pendingBlocks().length === 0) {
+        statusEl.className = 'status';
+        statusEl.textContent = 'Fertig - Seite ' + idx + ' ist umgewandelt.';
+      }
+    }
   } catch (err) {
-    statusEl.className = 'status err';
-    statusEl.textContent = 'Fehler: ' + err.message;
+    if (blocks.includes(block)) {
+      p.error = err.message;
+      refreshBlockDOM(block);
+      persistState();
+      statusEl.className = 'status err';
+      statusEl.textContent = 'Fehler bei Seite ' + (blocks.indexOf(block) + 1) + ': ' + err.message;
+    }
   } finally {
-    convertBtn.disabled = false;
-    convertTextBtn.disabled = false;
+    runningIds.delete(block.id);
+    runningJobs[engine]--;
+    pumpQueue();
   }
 }
+
+function runRecognition(mode) {
+  if (!dirty) {
+    statusEl.className = 'status err';
+    statusEl.textContent = 'Nichts zum Umwandeln - erst etwas schreiben oder ein Bild hochladen.';
+    return;
+  }
+  // Hat die aktuelle Seite schon ein Ergebnis (z. B. getippt), bekommt die
+  // Zeichnung eine eigene neue Seite statt es zu überschreiben.
+  promoteIfActiveAlreadyHasResult();
+  const block = activeBlock();
+  block.pending = {
+    image: canvas.toDataURL('image/png'),
+    mode,
+  };
+  delete block.image;
+  // Vorher merken, damit "Rückgängig" die Zeichnung zurückholen kann.
+  pushUndo();
+  startNewPage();          // neue leere Seite + leere Leinwand
+  refreshBlockDOM(block);
+  pumpQueue();
+}
+
+function retryJob(block) {
+  if (!block.pending) return;
+  delete block.pending.error;
+  persistState();
+  refreshBlockDOM(block);
+  pumpQueue();
+}
+
 convertBtn.onclick = () => runRecognition('latex');
 convertTextBtn.onclick = () => runRecognition('text');
 
@@ -339,6 +416,18 @@ function fromPlainIfTextOnly(originalLatex, editedValue) {
 }
 
 function renderBlockPreview(block, mathEl) {
+  if (block.pending) {
+    const p = block.pending;
+    const what = p.mode === 'text' ? 'Text' : 'Handschrift';
+    if (p.error) {
+      mathEl.innerHTML = '<div class="pendingNote">⚠️ Umwandeln fehlgeschlagen: ' + escapeHtml(p.error) +
+        '<button class="small retryBtn">Erneut versuchen</button></div>';
+      mathEl.querySelector('.retryBtn').addEventListener('click', (e) => { e.stopPropagation(); retryJob(block); });
+    } else {
+      mathEl.innerHTML = '<div class="pendingNote">⏳ ' + what + (runningIds.has(block.id) ? ' wird umgewandelt …' : ' wartet auf Umwandlung …') + '</div>';
+    }
+    return;
+  }
   const val = block.latex.trim();
   mathEl.innerHTML = val ? ('$$' + val.replace(/^\$+|\$+$/g, '') + '$$') : '';
   if (window.MathJax && window.MathJax.typesetPromise) {
@@ -388,6 +477,7 @@ function appendBlockDOM(block, index) {
   // Bei reinem Text (\text{...}) wird nur der geschriebene Text gezeigt,
   // nicht die LaTeX-Syntax drumherum.
   previewEl.addEventListener('click', () => {
+    if (block.pending) return;
     if (editEl.style.display === 'block') return;
     editEl.value = toPlainIfTextOnly(block.latex);
     mathEl.style.display = 'none';
@@ -416,6 +506,18 @@ function appendBlockDOM(block, index) {
   docListEl.appendChild(root);
   blockEls.set(block.id, { textarea, preview: previewEl, mathEl, editEl, root });
   renderBlockPreview(block, mathEl);
+  root.classList.toggle('pending', !!block.pending);
+  root.classList.toggle('failed', !!(block.pending && block.pending.error));
+}
+
+// Aktualisiert die Anzeige einer Seite (z. B. wenn ihre Umwandlung fertig ist).
+function refreshBlockDOM(block) {
+  const els = blockEls.get(block.id);
+  if (!els) return;
+  els.textarea.value = block.latex;
+  els.root.classList.toggle('pending', !!block.pending);
+  els.root.classList.toggle('failed', !!(block.pending && block.pending.error));
+  renderBlockPreview(block, els.mathEl);
 }
 
 function activeBlock() {
@@ -536,6 +638,8 @@ document.getElementById('saveNew').onclick = () => {
     dirty = true;
     if (autoSaveEl) autoSaveEl.textContent = 'Automatisch gespeichert.';
   }
+  // Beim letzten Mal noch nicht fertig umgewandelte Seiten weiter abarbeiten.
+  pumpQueue();
 })();
 
 /* ---------- Export ---------- */
