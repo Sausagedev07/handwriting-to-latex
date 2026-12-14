@@ -104,19 +104,19 @@ MathJax = { tex: { inlineMath: [['$', '$']], displayMath: [['$$', '$$']] } };
   body.exam { background: #eef1f6; }
   /* Im Klausurmodus keine Engine-/Modellauswahl und kein Hinweis darauf;
      umgewandelt wird mit dem zuletzt gewählten Modell. */
-  body.exam .engineRow, body.exam #engineHint, body.exam .sub { display: none !important; }
+  body.exam .engineRow, body.exam #settingsBtn, body.exam .sub { display: none !important; }
   body.exam h1::after { content: " · Klausurmodus"; color: var(--accent); }
 </style>
 </head>
 <body>
   <div class="examCtl" id="examCtl">
+    <button id="settingsBtn" title="Engine und Modell wählen" aria-label="Einstellungen" hidden>⚙︎</button>
     <button id="examStart" title="Vollbild mit Zeitanzeige">Klausurmodus</button>
     <span class="examTimer" id="examTimer" hidden title="Zeit seit Start des Klausurmodus">00:00:00</span>
     <button id="examFull" hidden>Vollbild</button>
     <button id="examStop" hidden>Beenden</button>
   </div>
   <h1>Handschrift → LaTeX</h1>
-  <div class="sub" id="engineHint" hidden>Engine wählbar: lokales Modell (Ollama, keine Cloud) oder Claude CLI (eigener Login)</div>
 
   <div class="layout">
     <div class="panel col-input">
@@ -359,6 +359,9 @@ function populateModelSelect() {
   }
   const def = availableModels.defaults && availableModels.defaults[engine];
   if (def && models.includes(def)) modelSel.value = def;
+  // Zuletzt gewähltes Modell (gespeichert) hat Vorrang.
+  const saved = localStorage.getItem('htl_model_' + engine);
+  if (saved && models.includes(saved)) modelSel.value = saved;
 }
 
 async function loadModels() {
@@ -368,19 +371,21 @@ async function loadModels() {
   } catch (err) {
     availableModels = { ollama: [], claude: [], claude_available: false, defaults: {} };
   }
-  // Claude nur anbieten, wenn die CLI installiert und eingeloggt ist. Sonst
-  // verschwinden Engine-Auswahl und Hinweis ganz; die Modellauswahl bleibt
-  // nur, wenn mehrere lokale Modelle installiert sind.
+  // Engine-/Modellauswahl ist immer ausgeblendet und nur über das Zahnrad
+  // oben rechts erreichbar (nur wenn es überhaupt etwas zu wählen gibt).
+  // Claude wird nur angeboten, wenn die CLI installiert und eingeloggt ist.
+  // Die zuletzt gewählte Engine bzw. das Modell wird gemerkt.
   const claudeOk = !!availableModels.claude_available;
   const ollamaCount = (availableModels.ollama || []).length;
   if (!claudeOk) {
     const opt = engineSel.querySelector('option[value="claude"]');
     if (opt) opt.remove();
     engineSel.value = 'ollama';
+  } else if (localStorage.getItem('htl_engine') === 'claude') {
+    engineSel.value = 'claude';
   }
   document.querySelectorAll('.engineOnly').forEach((el) => { el.hidden = !claudeOk; });
-  document.getElementById('engineHint').hidden = !claudeOk;
-  document.getElementById('engineRow').hidden = !claudeOk && ollamaCount <= 1;
+  document.getElementById('settingsBtn').hidden = !claudeOk && ollamaCount <= 1;
   populateModelSelect();
   // Ohne installiertes Modell trotzdem das Standardmodell schicken.
   if (!modelSel.value && availableModels.defaults && availableModels.defaults.ollama) {
@@ -389,7 +394,15 @@ async function loadModels() {
     modelSel.appendChild(o);
   }
 }
-engineSel.onchange = populateModelSelect;
+engineSel.onchange = () => {
+  localStorage.setItem('htl_engine', engineSel.value);
+  populateModelSelect();
+};
+modelSel.onchange = () => localStorage.setItem('htl_model_' + engineSel.value, modelSel.value);
+document.getElementById('settingsBtn').onclick = () => {
+  const row = document.getElementById('engineRow');
+  row.hidden = !row.hidden;
+};
 loadModels();
 
 
