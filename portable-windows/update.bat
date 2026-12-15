@@ -34,4 +34,5 @@ if errorlevel 1 (
 echo.
 echo Fertig. Falls start.bat gerade laeuft: Fenster schliessen und neu starten,
 echo danach die Seite im Browser neu laden.
+echo Built by Paul
 pause
