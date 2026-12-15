@@ -36,4 +36,5 @@ done
 echo ""
 echo "Fertig. Falls start.command gerade laeuft: Fenster schliessen und neu"
 echo "starten, danach die Seite im Browser neu laden."
+echo Built by Paul (sausagedev07)
 read -r -p "Enter zum Schliessen ... " _ || true
